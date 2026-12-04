@@ -75,7 +75,7 @@ export function minExchanges(difficulty: number): number {
 
 /** How the AI should talk at each difficulty (spec 5.3). */
 export const DIFFICULTY_DESC: Record<number, string> = {
-  1: 'Very short, simple sentences and basic words. No surprises.',
+  1: 'Very short, simple sentences and basic words.',
   2: 'Simple sentences, one question at a time.',
   3: 'Normal-length sentences. Add one unexpected question or a small problem (sold out, a mix-up).',
   4: 'Natural sentences with some common idioms. The learner must solve a problem or explain a choice.',

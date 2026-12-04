@@ -44,7 +44,7 @@ export const FREE_OPENINGS: FreeOpening[] = [
   // family
   { area: 'family', topicKo: '우리 가족 소개', topic: 'my family',
     openingLine: 'Can you tell me about your family?',
-    hints: { keyword: 'family, members', phrase: 'There are … people…', starter: 'There are four people in my family…', example: 'There are four people in my family.' } },
+    hints: { keyword: 'family, members', phrase: 'There are … people…', starter: 'My family has…', example: 'There are four people in my family.' } },
   { area: 'family', topicKo: '가족과 보내는 시간', topic: 'family time',
     openingLine: 'What do you like to do with your family?',
     hints: { keyword: 'together, dinner', phrase: 'We like to…', starter: 'With my family, I like to…', example: 'With my family, I like to eat dinner together.' } },
