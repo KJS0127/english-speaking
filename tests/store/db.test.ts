@@ -7,7 +7,7 @@ const turn = (over: Partial<TurnRec> = {}): TurnRec => ({
   id: `t${Math.random()}`, sessionId: 's1', idx: 0, at: 1000, transcript: 'I want coffee', aiLine: 'Sure',
   correction: null, pronunciation: null, ...over,
 });
-const corr = { original: 'I want coffee', better: "I'd like a coffee", why: '공손' };
+const corr = { original: 'I want coffee', better: "I'd like a coffee", why: '공손', major: false };
 
 test('addTurn with correction creates weak phrase and increments on repeat', async () => {
   const db = await fresh();

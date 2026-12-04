@@ -276,7 +276,7 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
       st.userTurns++;
       if (r.correction) st.corrections++;
       st.history.push({ role: 'user', text: r.transcript }, { role: 'ai', text: r.aiLine });
-      st.last = { aiLine: r.aiLine, aiLineKo: r.aiLineKo, suggestedReply: r.suggestedReply };
+      st.last = { aiLine: r.aiLine, aiLineKo: r.aiLineKo, suggestedReply: r.hints.example };
       await deps.db.addTurn({
         id: deps.newId(),
         sessionId: st.sessionId!,

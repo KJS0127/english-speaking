@@ -20,7 +20,7 @@ async function seed() {
   await db.startSession({ id: 'new', scenarioId: 'hotel-checkin', mode: 'car', startedAt: new Date(2026, 10, 12, 8, 30).getTime() });
   await db.addTurn({
     id: 't1', sessionId: 'new', idx: 0, at: 1, transcript: 'I have reservation', aiLine: 'Your name?',
-    correction: { original: 'I have reservation', better: 'I have a reservation', why: '관사 a가 필요해요' },
+    correction: { original: 'I have reservation', better: 'I have a reservation', why: '관사 a가 필요해요', major: false },
     pronunciation: 'reservation의 v 발음',
   });
   await db.addTurn({ id: 't2', sessionId: 'new', idx: 1, at: 2, transcript: 'Kim', aiLine: 'Thanks', correction: null, pronunciation: null });
@@ -69,7 +69,7 @@ test('자주 틀린 표현 tab lists top weak phrases with counts', async () => 
   await seed();
   await db.addTurn({
     id: 't3', sessionId: 'old', idx: 0, at: 3, transcript: 'x', aiLine: 'y',
-    correction: { original: 'I have reservation', better: 'I have a reservation', why: '' }, pronunciation: null,
+    correction: { original: 'I have reservation', better: 'I have a reservation', why: '', major: false }, pronunciation: null,
   });
   await renderReview(root(), { db, speak });
   byText('자주 틀린 표현')!.click();

@@ -249,7 +249,7 @@ export async function renderHomeMode(root: HTMLElement, deps: HomeModeDeps, scen
       }
       await deps.db.addTurn(turn);
       history.push({ role: 'user', text: r.transcript }, { role: 'ai', text: r.aiLine });
-      last = { aiLine: r.aiLine, aiLineKo: r.aiLineKo, suggestedReply: r.suggestedReply };
+      last = { aiLine: r.aiLine, aiLineKo: r.aiLineKo, suggestedReply: r.hints.example };
       const fresh = r.goalsDone.filter((n) => n <= ms.goals.length && !achieved.includes(n));
       achieved.push(...fresh);
       renderGoals();

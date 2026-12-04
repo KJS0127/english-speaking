@@ -12,7 +12,7 @@ import type { TurnRequest } from '../../src/ai/prompt';
 const scenario = SCENARIOS.find((s) => s.category === 'travel')!;
 const res = (over: Partial<TurnResult> = {}): TurnResult => ({
   transcript: 'I have a reservation', command: 'none', aiLine: 'Great, your name please?', aiLineKo: '좋아요, 성함이요?',
-  suggestedReply: 'My name is Kim.', correction: null, pronunciation: null, goalsDone: [], ...over,
+  hints: { keyword: '', phrase: '', starter: '', example: 'My name is Kim.' }, sentenceCount: 1, stuck: false, newQuestion: true, newTopic: false, topic: '', correction: null, pronunciation: null, goalsDone: [], ...over,
 });
 
 type Step = TurnResult | Error;
@@ -105,7 +105,7 @@ test('speaks opening line first in en-US normal rate', async () => {
 });
 
 test('normal turn: sends once, speaks aiLine, saves turn without audio', async () => {
-  const t = setup([res({ correction: { original: 'x', better: 'y', why: 'z' } })]);
+  const t = setup([res({ correction: { original: 'x', better: 'y', why: 'z', major: false } })]);
   await t.run();
   expect(t.sent).toHaveLength(1);
   expect(t.sent[0].mode).toBe('car');
@@ -115,12 +115,12 @@ test('normal turn: sends once, speaks aiLine, saves turn without audio', async (
   expect(t.turns).toHaveLength(1);
   expect(t.turns[0]).toEqual({
     id: 'id1', sessionId: 'id0', idx: 0, at: 1000, transcript: 'I have a reservation', aiLine: 'Great, your name please?',
-    correction: { original: 'x', better: 'y', why: 'z' }, pronunciation: null,
+    correction: { original: 'x', better: 'y', why: 'z', major: false }, pronunciation: null,
   });
 });
 
 test('car mode does not speak corrections', async () => {
-  const t = setup([res({ correction: { original: 'x', better: 'BETTER-PHRASE', why: 'WHY' }, pronunciation: 'PRON' })]);
+  const t = setup([res({ correction: { original: 'x', better: 'BETTER-PHRASE', why: 'WHY', major: false }, pronunciation: 'PRON' })]);
   await t.run();
   expect(texts(t.spoken).join(' ')).not.toMatch(/BETTER-PHRASE|WHY|PRON/);
 });
@@ -153,7 +153,7 @@ test('korean speaks last aiLineKo in ko-KR', async () => {
 });
 
 test('hint speaks KO.hintIntro then suggestedReply', async () => {
-  const t = setup([res(), res({ command: 'hint', aiLine: 'OK', suggestedReply: 'IGNORED' })]);
+  const t = setup([res(), res({ command: 'hint', aiLine: 'OK', hints: { keyword: '', phrase: '', starter: '', example: 'IGNORED' } })]);
   await t.run();
   expect(t.spoken[2]).toMatchObject({ text: KO.hintIntro, lang: 'ko-KR' });
   expect(t.spoken[3]).toMatchObject({ text: 'My name is Kim.', lang: 'en-US' });
@@ -204,7 +204,7 @@ test('duplicate or out-of-range goal numbers count once', async () => {
 });
 
 test('all goals: congratulate, evaluate as achieved, end session, start a new mission in the same scenario', async () => {
-  const t = setup([res({ goalsDone: [1] }), res({ goalsDone: [2], correction: { original: 'a', better: 'b', why: '' } }), res()], {
+  const t = setup([res({ goalsDone: [1] }), res({ goalsDone: [2], correction: { original: 'a', better: 'b', why: '', major: false } }), res()], {
     change: 'up',
   });
   await t.run();

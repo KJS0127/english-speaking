@@ -31,7 +31,7 @@ beforeEach(async () => {
   await db.setSetting('apiKey', 'K');
   await db.addTurn({
     id: 't', sessionId: 'old', idx: 0, at: 1, transcript: 'x', aiLine: 'y',
-    correction: { original: 'I want', better: "I'd like", why: '' }, pronunciation: null,
+    correction: { original: 'I want', better: "I'd like", why: '', major: false }, pronunciation: null,
   });
   wakeRequests = 0;
   released = 0;

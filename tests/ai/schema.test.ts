@@ -6,8 +6,13 @@ const full = {
   command: 'none',
   aiLine: 'Sure, what size?',
   aiLineKo: '네, 어떤 사이즈로 드릴까요?',
-  suggestedReply: 'A large one, please.',
-  correction: { original: 'I want coffee', better: "I'd like a coffee, please.", why: '더 공손해요' },
+  hints: { keyword: 'large', phrase: 'a large one', starter: 'I would like', example: 'A large one, please.' },
+  sentenceCount: 2,
+  stuck: false,
+  newQuestion: true,
+  newTopic: false,
+  topic: 'ordering coffee',
+  correction: { original: 'I want coffee', better: "I'd like a coffee, please.", why: '더 공손해요', major: true },
   pronunciation: 'coffee의 f 발음이 p처럼 들려요',
   goalsDone: [1],
 };
@@ -18,7 +23,9 @@ test('parseTurnResult accepts full object', () => {
 
 test('parseTurnResult fills defaults', () => {
   expect(parseTurnResult({ transcript: 'hi', aiLine: 'Hello' })).toEqual({
-    transcript: 'hi', command: 'none', aiLine: 'Hello', aiLineKo: '', suggestedReply: '',
+    transcript: 'hi', command: 'none', aiLine: 'Hello', aiLineKo: '',
+    hints: { keyword: '', phrase: '', starter: '', example: '' },
+    sentenceCount: 0, stuck: false, newQuestion: false, newTopic: false, topic: '',
     correction: null, pronunciation: null, goalsDone: [],
   });
 });
@@ -57,6 +64,44 @@ test('missing transcript becomes empty string', () => {
 test('schema lists all fields as properties', () => {
   const props = Object.keys((RESPONSE_SCHEMA as { properties: object }).properties);
   expect(props.sort()).toEqual(
-    ['aiLine', 'aiLineKo', 'command', 'correction', 'goalsDone', 'pronunciation', 'suggestedReply', 'transcript'].sort(),
+    ['aiLine', 'aiLineKo', 'command', 'correction', 'goalsDone', 'hints', 'newQuestion', 'newTopic', 'pronunciation', 'sentenceCount', 'stuck', 'topic', 'transcript'].sort(),
   );
+});
+
+test('parses hints, sentenceCount, stuck, newQuestion, newTopic, topic', () => {
+  const r = parseTurnResult({ ...full, stuck: true, newTopic: true });
+  expect(r.hints).toEqual(full.hints);
+  expect(r.sentenceCount).toBe(2);
+  expect(r.stuck).toBe(true);
+  expect(r.newQuestion).toBe(true);
+  expect(r.newTopic).toBe(true);
+  expect(r.topic).toBe('ordering coffee');
+});
+
+test('missing coach fields fall back to defaults', () => {
+  const r = parseTurnResult({ aiLine: 'Hello', hints: 'nope', stuck: 'yes' });
+  expect(r.hints).toEqual({ keyword: '', phrase: '', starter: '', example: '' });
+  expect(r.sentenceCount).toBe(0);
+  expect([r.stuck, r.newQuestion, r.newTopic]).toEqual([false, false, false]);
+  expect(r.topic).toBe('');
+  expect(parseTurnResult({ aiLine: 'Hi', hints: { keyword: 1, example: 'ok' } }).hints)
+    .toEqual({ keyword: '', phrase: '', starter: '', example: 'ok' });
+});
+
+test('sentenceCount must be a non-negative integer', () => {
+  for (const bad of [-2, '3', 2.5]) expect(parseTurnResult({ ...full, sentenceCount: bad }).sentenceCount).toBe(0);
+  expect(parseTurnResult({ ...full, sentenceCount: 4 }).sentenceCount).toBe(4);
+});
+
+test('correction.major defaults to false and reads true', () => {
+  const c = { original: 'a', better: 'b', why: 'w' };
+  expect(parseTurnResult({ ...full, correction: c }).correction?.major).toBe(false);
+  expect(parseTurnResult({ ...full, correction: { ...c, major: true } }).correction?.major).toBe(true);
+});
+
+test('schema requires the new fields', () => {
+  const req = (RESPONSE_SCHEMA as { required: readonly string[] }).required;
+  for (const k of ['hints', 'sentenceCount', 'stuck', 'newQuestion', 'newTopic', 'topic']) expect(req).toContain(k);
+  expect(req).not.toContain('suggestedReply');
+  expect((RESPONSE_SCHEMA.properties.correction as { required: readonly string[] }).required).toContain('major');
 });

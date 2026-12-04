@@ -13,7 +13,7 @@ const flush = async () => {
 const scenario = SCENARIOS[0];
 const res = (over: Partial<TurnResult> = {}): TurnResult => ({
   transcript: 'I want coffee', command: 'none', aiLine: 'What size?', aiLineKo: '어떤 사이즈요?',
-  suggestedReply: 'A small one, please.', correction: null, pronunciation: null, goalsDone: [], ...over,
+  hints: { keyword: '', phrase: '', starter: '', example: 'A small one, please.' }, sentenceCount: 1, stuck: false, newQuestion: true, newTopic: false, topic: '', correction: null, pronunciation: null, goalsDone: [], ...over,
 });
 
 let db: Db;
@@ -119,7 +119,7 @@ test('after a reply the page scrolls to the very bottom (above the bottom bar)',
 });
 
 test('during conversation corrections show only a small marker', async () => {
-  send.mockResolvedValue(res({ correction: { original: 'I want coffee', better: "I'd like a coffee", why: '공손' } }));
+  send.mockResolvedValue(res({ correction: { original: 'I want coffee', better: "I'd like a coffee", why: '공손', major: false } }));
   await renderHomeMode(root(), deps, scenario);
   await talk();
   expect(q('.bubble.me .mark').textContent).toBe('•');
@@ -128,7 +128,7 @@ test('during conversation corrections show only a small marker', async () => {
 
 test('ending conversation shows all corrections and pronunciation notes', async () => {
   send.mockResolvedValue(
-    res({ correction: { original: 'I want coffee', better: "I'd like a coffee", why: '더 공손해요' }, pronunciation: 'f 발음 주의' }),
+    res({ correction: { original: 'I want coffee', better: "I'd like a coffee", why: '더 공손해요', major: false }, pronunciation: 'f 발음 주의' }),
   );
   await renderHomeMode(root(), deps, scenario);
   await talk();
