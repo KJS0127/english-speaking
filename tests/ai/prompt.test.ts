@@ -60,7 +60,7 @@ test('base64 handles large audio without stack overflow', () => {
 
 const mission = {
   titleKo: '라테 주문', goals: ['큰 사이즈 라테 주문하기', '영수증 요청하기'], situationEn: 'The card reader is broken.',
-  openingLine: 'Hi!', difficulty: 4, source: 'ai' as const,
+  openingLine: 'Hi!', openingHints: { keyword: 'k', phrase: 'p', starter: 's', example: 'e' },  difficulty: 4, source: 'ai' as const,
 };
 
 test('system prompt lists numbered goals and marks achieved ones', () => {

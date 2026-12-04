@@ -49,7 +49,7 @@ beforeEach(async () => {
         return { release: async () => { released++; } };
       },
     },
-    startMission: vi.fn(async () => ({ titleKo: 'M', goals: ['g'], situationEn: 's', openingLine: 'Hi', difficulty: 1, source: 'ai' as const })),
+    startMission: vi.fn(async () => ({ titleKo: 'M', goals: ['g'], situationEn: 's', openingLine: 'Hi', openingHints: { keyword: 'k', phrase: 'p', starter: 's', example: 'e' },  difficulty: 1, source: 'ai' as const })),
     finishMission: vi.fn(async () => null),
     runLoop: async (d, ctx, signal) => {
       loopCalls.push({ ctx, signal });

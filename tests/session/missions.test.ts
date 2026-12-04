@@ -28,6 +28,10 @@ describe('fallback missions', () => {
     expect(m).toMatchObject({ openingLine: s.openingLine, difficulty: 3, source: 'fallback' });
   });
 
+  test("fallbackMission uses the scenario's opening hints", () => {
+    for (const s of SCENARIOS) expect(fallbackMission(s, 2, []).openingHints).toEqual(s.openingHints);
+  });
+
   test('goal count range per difficulty', () => {
     expect(goalCountRange(1)).toEqual([1, 2]);
     expect(goalCountRange(5)).toEqual([3, 4]);
@@ -68,7 +72,7 @@ describe('evaluate', () => {
 describe('mission runner', () => {
   let n = 0;
   const scenario = SCENARIOS[0];
-  const aiMission = { titleKo: 'AI 미션', goals: ['g'], situationEn: 's', openingLine: 'Hi', difficulty: 1, source: 'ai' as const };
+  const aiMission = { titleKo: 'AI 미션', goals: ['g'], situationEn: 's', openingLine: 'Hi', openingHints: { keyword: 'k', phrase: 'p', starter: 's', example: 'e' }, difficulty: 1, source: 'ai' as const };
 
   async function deps(generate: RunnerDeps['generate']) {
     const db = await openDb(`runner-${++n}`);

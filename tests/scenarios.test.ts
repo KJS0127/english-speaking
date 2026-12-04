@@ -1,10 +1,22 @@
 import { SCENARIOS, nextScenario, findScenario } from '../src/scenarios';
 
-test('each category has at least 4 scenarios; free talk exists', () => {
+test('each category has at least 4 scenarios', () => {
   for (const c of ['daily', 'travel', 'business'] as const) {
     expect(SCENARIOS.filter((s) => s.category === c).length).toBeGreaterThanOrEqual(4);
   }
-  expect(SCENARIOS.some((s) => s.category === 'free')).toBe(true);
+});
+
+test('every scenario has four non-empty opening hints', () => {
+  for (const s of SCENARIOS) {
+    for (const k of ['keyword', 'phrase', 'starter', 'example'] as const) {
+      expect(s.openingHints[k].trim(), `${s.id}.${k}`).not.toBe('');
+    }
+  }
+});
+
+test('there is no free-talk scenario', () => {
+  expect(findScenario('free-talk')).toBeUndefined();
+  expect(SCENARIOS.some((s) => (s.category as string) === 'free')).toBe(false);
 });
 
 test('business includes email-to-meeting practice', () => {

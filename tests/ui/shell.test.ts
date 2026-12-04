@@ -88,7 +88,7 @@ test('home lists categories with scenarios and two mode buttons', async () => {
   await db.setSetting('apiKey', 'K');
   await renderHome(root(), db);
   const text = root().textContent!;
-  for (const label of ['일상', '여행', '비즈니스', '자유 대화']) expect(text).toContain(label);
+  for (const label of ['일상', '여행', '비즈니스']) expect(text).toContain(label);
   for (const s of SCENARIOS) expect(text).toContain(s.titleKo);
   const cafe = root().querySelector<HTMLElement>('[data-scenario="cafe-order"]')!;
   expect(cafe.querySelector('a[href="#/home/cafe-order"]')!.textContent).toBe('집에서 연습');

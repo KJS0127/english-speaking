@@ -3,7 +3,7 @@ import type { Db } from '../store/db';
 import { h, mount } from './dom';
 import { navigate, routeToHash } from './router';
 
-const ORDER: Category[] = ['daily', 'travel', 'business', 'free'];
+const ORDER: Category[] = ['daily', 'travel', 'business'];
 
 export async function renderHome(root: HTMLElement, db: Db): Promise<void> {
   if (!(await db.getSetting<string>('apiKey'))) {

@@ -18,7 +18,7 @@ const res = (over: Partial<TurnResult> = {}): TurnResult => ({
 
 let db: Db;
 const mission: Mission = {
-  titleKo: '라테 주문', goals: ['라테 주문하기', '영수증 요청하기'], situationEn: 'x', openingLine: scenario.openingLine,
+  titleKo: '라테 주문', goals: ['라테 주문하기', '영수증 요청하기'], situationEn: 'x', openingLine: scenario.openingLine, openingHints: { keyword: 'k', phrase: 'p', starter: 's', example: 'e' }, 
   difficulty: 2, source: 'ai',
 };
 let deps: HomeModeDeps;

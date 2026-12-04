@@ -70,7 +70,7 @@ $('start').addEventListener('click', async () => {
     render();
     return;
   }
-  const scenario = findScenario('free-talk')!;
+  const scenario = findScenario('cafe-order')!;
   const history: HistoryItem[] = [{ role: 'ai', text: scenario.openingLine }];
   await speak(scenario.openingLine, { lang: 'en-US', rate: CONFIG.ttsRate.normal });
   for (;;) {

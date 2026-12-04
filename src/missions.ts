@@ -1,3 +1,4 @@
+import type { Hints } from './ai/schema';
 import type { Scenario } from './scenarios';
 
 export interface Mission {
@@ -5,6 +6,7 @@ export interface Mission {
   goals: string[]; // Korean, shown to the learner
   situationEn: string; // twist / setting for the AI
   openingLine: string; // AI's first line (English)
+  openingHints: Hints; // staged hints for answering openingLine
   difficulty: number; // 1-5
   source: 'ai' | 'fallback';
 }
@@ -56,9 +58,6 @@ export const FALLBACK_MISSIONS: Record<string, FallbackDef[]> = {
   'email-to-meeting': [
     { titleKo: '이메일 문장 말로 바꾸기', goals: ['이메일 문장 하나를 회의 말투로 말하기', '두 번째 문장도 말로 바꾸기'], situationEn: 'Practice with typical project update emails.' },
   ],
-  'free-talk': [
-    { titleKo: '오늘 하루 이야기하기', goals: ['오늘 한 일 하나 말하기', '상대에게 질문 하나 하기'], situationEn: 'A relaxed chat at the end of the day.' },
-  ],
 };
 
 export function fallbackMission(scenario: Scenario, difficulty: number, recentTitles: string[]): Mission {
@@ -66,7 +65,7 @@ export function fallbackMission(scenario: Scenario, difficulty: number, recentTi
     { titleKo: `${scenario.titleKo} 연습`, goals: ['상대 질문에 두 번 대답하기'], situationEn: 'A normal situation.' },
   ];
   const pick = list.find((m) => !recentTitles.includes(m.titleKo)) ?? list[0];
-  return { ...pick, goals: [...pick.goals], openingLine: scenario.openingLine, difficulty, source: 'fallback' };
+  return { ...pick, goals: [...pick.goals], openingLine: scenario.openingLine, openingHints: { ...scenario.openingHints }, difficulty, source: 'fallback' };
 }
 
 /** Minimum learner exchanges before a mission may end (spec 8). */

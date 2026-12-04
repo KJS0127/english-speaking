@@ -18,7 +18,7 @@ const res = (over: Partial<TurnResult> = {}): TurnResult => ({
 type Step = TurnResult | Error;
 
 const missionFor = (s: Scenario, goals = ['목표 하나', '목표 둘'], difficulty = 1): Mission => ({
-  titleKo: `미션 ${s.id}`, goals, situationEn: 'twist', openingLine: s.openingLine, difficulty, source: 'ai',
+  titleKo: `미션 ${s.id}`, goals, situationEn: 'twist', openingLine: s.openingLine, openingHints: s.openingHints, difficulty, source: 'ai',
 });
 
 function setup(steps: Step[], opts: { idleCalls?: number; utterances?: number; goals?: string[]; change?: LevelChange; difficulty?: number } = {}) {
