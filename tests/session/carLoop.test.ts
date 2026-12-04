@@ -571,8 +571,10 @@ describe('coach requests', () => {
   test('request carries kind, profile text and topic', async () => {
     const t = setup([res({ topic: 'hotel check-in', sentenceCount: 2, newQuestion: false }), res()]);
     await t.run();
-    expect(t.sent[0]).toMatchObject({ kind: 'roleplay', profile: profileForPrompt(DEFAULT_PROFILE), topic: '', topicSentences: 0 });
-    expect(t.sent[1]).toMatchObject({ topic: 'hotel check-in', topicSentences: 2 });
+    expect(t.sent[0]).toMatchObject({ kind: 'roleplay', profile: profileForPrompt(DEFAULT_PROFILE), topic: '' });
+    expect(t.sent[1]).toMatchObject({ topic: 'hotel check-in' });
+    expect(t.sent[0].topicSentences).toBeUndefined();
+    expect(t.sent[1].topicSentences).toBeUndefined();
   });
 
   test('free talk request has no scenario or mission and carries the opening topic', async () => {

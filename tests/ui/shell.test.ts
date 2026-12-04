@@ -37,6 +37,11 @@ test('parses new home/car routes for free and roleplay', () => {
   expect(parseRoute('#/pick/roleplay')).toEqual({ name: 'pick', kind: 'roleplay' });
 });
 
+test('legacy free-talk links open free talk', () => {
+  expect(parseRoute('#/home/free-talk')).toEqual({ name: 'homeMode', kind: 'free' });
+  expect(parseRoute('#/car/free-talk')).toEqual({ name: 'carMode', kind: 'free' });
+});
+
 test('old #/home/<id> opens role-play', () => {
   expect(parseRoute('#/home/cafe-order')).toEqual({ name: 'homeMode', kind: 'roleplay', scenarioId: 'cafe-order' });
   expect(parseRoute('#/car/cafe-order')).toEqual({ name: 'carMode', kind: 'roleplay', scenarioId: 'cafe-order' });

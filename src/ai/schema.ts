@@ -57,7 +57,7 @@ export const RESPONSE_SCHEMA = {
     },
     sentenceCount: { type: 'integer', description: 'Number of English sentences the learner said this turn (0 if none or only a command).' },
     stuck: { type: 'boolean', description: 'True if the learner was silent, said they do not know, or could not answer the question.' },
-    newQuestion: { type: 'boolean', description: 'True if aiLine asks a new question (not a repeat or rephrase of the previous one).' },
+    newQuestion: { type: 'boolean', description: 'True if aiLine starts a new question; false for a follow-up question on the same answer. If the learner was stuck and you repeat or rephrase the same question, false.' },
     newTopic: { type: 'boolean', description: 'True if aiLine moves the conversation to a different topic.' },
     topic: { type: 'string', description: 'Short English label of the current topic.' },
     correction: {

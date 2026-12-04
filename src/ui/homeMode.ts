@@ -150,6 +150,12 @@ export async function renderHomeMode(
     if (!coach) return;
     const hint = nextHint(coach);
     coach = hint.state;
+    if (!hint.text) {
+      // the reply had no hint text for this step: show and repeat the question instead
+      showInHintBox('질문', last.aiLine);
+      void say(last.aiLine);
+      return;
+    }
     turnHintLevel = Math.max(turnHintLevel, HINT_LEVEL[hint.kind]);
     showInHintBox(HINT_LABEL[hint.kind], hint.text);
   };
@@ -260,7 +266,7 @@ export async function renderHomeMode(
           kind: opts.kind, scenario, mode: 'home', profile: profileText, history: history.slice(),
           weakPhrases: (await deps.db.topWeakPhrases(5)).map((w) => ({ original: w.original, better: w.better })),
           audioWav: encodeWav(audio, CONFIG.sampleRate), typedText: textArea.value.trim() || undefined,
-          topic, topicSentences: coach.sentences,
+          topic, ...(opts.kind === 'free' ? { topicSentences: coach.sentences } : {}),
           ...(ms ? { mission: ms, achieved: achieved.slice(), exchanges: userTurns } : {}),
         },
         apiKey,

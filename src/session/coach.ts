@@ -34,7 +34,7 @@ export function afterTurn(
 ): CoachState {
   let { step, fails, sentences } = s;
   if (r.stuck) fails += 1;
-  if (r.newQuestion) { step = 0; fails = 0; }
+  if (r.newQuestion || !r.stuck) { step = 0; fails = 0; } // an answered turn gets a fresh hint ladder
   if (r.newTopic) sentences = 0;
   else if (!r.stuck) sentences += r.sentenceCount;
   return { hints: r.hints, step, fails, sentences };

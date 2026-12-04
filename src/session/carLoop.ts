@@ -287,7 +287,7 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
         weakPhrases: ctx.weakPhrases,
         audioWav: encodeWav(heard, CONFIG.sampleRate),
         topic: st.topicLabel,
-        topicSentences: st.coach.sentences,
+        ...(st.kind === 'free' ? { topicSentences: st.coach.sentences } : {}),
         ...(mission ? { mission, achieved: st.achieved.slice(), exchanges: st.userTurns } : {}),
       };
 

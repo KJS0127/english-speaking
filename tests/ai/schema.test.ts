@@ -68,6 +68,13 @@ test('schema lists all fields as properties', () => {
   );
 });
 
+test('newQuestion description matches the prompt: follow-ups are false', () => {
+  const desc = (RESPONSE_SCHEMA as any).properties.newQuestion.description as string;
+  expect(desc).toMatch(/follow-up/i);
+  expect(desc).toMatch(/false/);
+  expect(desc).not.toContain('not a repeat or rephrase');
+});
+
 test('parses hints, sentenceCount, stuck, newQuestion, newTopic, topic', () => {
   const r = parseTurnResult({ ...full, stuck: true, newTopic: true });
   expect(r.hints).toEqual(full.hints);

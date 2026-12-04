@@ -39,7 +39,7 @@ export function parseRoute(hash: string): Route {
   if (a === 'pick' && b === 'roleplay' && !c) return { name: 'pick', kind: 'roleplay' };
   if ((a === 'home' || a === 'car') && b) {
     const name = a === 'home' ? 'homeMode' : 'carMode';
-    if (b === 'free' && !c) return { name, kind: 'free' };
+    if ((b === 'free' || b === 'free-talk') && !c) return { name, kind: 'free' };
     if (b === 'roleplay') return c ? { name, kind: 'roleplay', scenarioId: c } : { name, kind: 'roleplay' };
     if (!c) return { name, kind: 'roleplay', scenarioId: b }; // legacy #/home/<scenarioId>
   }

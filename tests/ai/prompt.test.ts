@@ -48,8 +48,9 @@ test('free talk mentions the current topic and has no role-play or goals', () =>
   const p = buildSystemPrompt(free);
   expect(p).toContain("Free talk. Ask about the learner's interests from the profile.");
   expect(p).toContain('Current topic: weekend trip.');
-  expect(p).toContain('Once the learner has said 5 or more sentences on this topic, move to a new related question (set newTopic).');
-  expect(p).not.toMatch(/role-play/i);
+  expect(p).toContain('Once the learner has said 5 or more sentences on this topic, move to a new topic from the learner\'s interests and set newTopic=true.');
+  expect(p).toContain('next = "다음", "다음 목표", "next" (next topic or mission (in role-play: give up this mission and start a new one))');
+  expect(p.replace("in role-play: give up", "")).not.toMatch(/role-play/i);
   expect(p).not.toContain('goalsDone');
   expect(p).not.toContain('Difficulty');
   expect(p).not.toContain('Stay in role');
@@ -208,7 +209,7 @@ test('free talk in car mode with an empty profile still builds a coach prompt', 
   expect(p).toContain('Student profile:');
   expect(p).toContain('Free talk.');
   expect(p).toMatch(/learner is driving/i);
-  expect(p).not.toMatch(/role-play:/i);
+  expect(p).not.toMatch(/^Role-play:/im);
   expect(p).not.toContain('Stay in role');
   expect(p).not.toContain('undefined');
 });

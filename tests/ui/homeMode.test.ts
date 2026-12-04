@@ -99,9 +99,9 @@ test('request carries kind, profile text and topic', async () => {
   expect(first.scenario).toBe(scenario);
   expect(first.profile).toContain('Interests: 요리');
   expect(first.topic).toBe('');
-  expect(first.topicSentences).toBe(0);
+  expect(first.topicSentences).toBeUndefined();
   expect(second.topic).toBe('coffee order');
-  expect(second.topicSentences).toBe(2);
+  expect(second.topicSentences).toBeUndefined();
 });
 
 test('the profile is loaded once per screen, not every turn', async () => {
@@ -162,6 +162,16 @@ describe('staged hints', () => {
     expect(send).not.toHaveBeenCalled();
     byText('힌트').click();
     expect(hintText()).toBe('예시 문장 (그대로 읽지 말고 내 상황에 맞게 바꿔 말해 보세요)e');
+  });
+
+  test('an empty hint repeats the current question instead of a blank label', async () => {
+    send.mockResolvedValue(res({ aiLine: 'Which size?' })); // only the example hint is filled
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    await talk();
+    byText('힌트').click();
+    expect(q('.hintbox').textContent).toContain('Which size?');
+    expect(q('.hint-text').textContent).not.toBe('');
+    expect(deps.speak).toHaveBeenLastCalledWith('Which size?', expect.anything());
   });
 
   test('a stuck answer keeps the hint box open', async () => {

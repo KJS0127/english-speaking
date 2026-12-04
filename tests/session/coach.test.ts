@@ -63,6 +63,13 @@ describe('afterTurn', () => {
     expect(afterTurn(startQuestion(H), { ...turnFields, hints: next }).hints.keyword).toBe('tea');
   });
 
+  test('an answered (non-stuck) follow-up resets step and fails for a fresh ladder', () => {
+    const s = { ...startQuestion(H), step: 3, fails: 2 };
+    const n = afterTurn(s, { ...turnFields, newQuestion: false, stuck: false });
+    expect(n.step).toBe(0);
+    expect(n.fails).toBe(0);
+  });
+
   test('newQuestion resets step and fails', () => {
     const s = { ...startQuestion(H), step: 3, fails: 2 };
     const n = afterTurn(s, { ...turnFields, newQuestion: true });

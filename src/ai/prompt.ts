@@ -52,7 +52,7 @@ const FIELD_RULES = [
   '  slower = "천천히", "slower", "slowly please"',
   '  korean = "한국어로", "in Korean", "무슨 뜻이야"',
   '  hint = "힌트", "hint", "help me"',
-  '  next = "다음", "다음 목표", "next" (give up this mission, start a new one)',
+  '  next = "다음", "다음 목표", "next" (next topic or mission (in role-play: give up this mission and start a new one))',
   '  otherScenario = "다른 상황", "different situation"',
   '  goal = "목표", "goal", "what\'s my goal"',
   '  stop = "그만", "끝", "stop"',
@@ -89,7 +89,7 @@ function kindLines(req: TurnRequest): string[] {
   const lines: string[] = [];
   if (req.kind === 'free') {
     lines.push(
-      `Free talk. Ask about the learner's interests from the profile. Current topic: ${req.topic?.trim() || 'not chosen yet'}. Once the learner has said 5 or more sentences on this topic, move to a new related question (set newTopic).`,
+      `Free talk. Ask about the learner's interests from the profile. Current topic: ${req.topic?.trim() || 'not chosen yet'}. Once the learner has said 5 or more sentences on this topic, move to a new topic from the learner's interests and set newTopic=true.`,
     );
   } else {
     if (req.scenario) lines.push(`Role-play: ${req.scenario.setupEn}`);
