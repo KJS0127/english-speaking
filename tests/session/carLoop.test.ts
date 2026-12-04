@@ -8,6 +8,11 @@ import { CONFIG } from '../../src/config';
 import { AuthError, BadResponseError, FatalApiError, NetworkError, QuotaError, RateLimitError } from '../../src/ai/errors';
 import type { TurnResult } from '../../src/ai/schema';
 import type { TurnRequest } from '../../src/ai/prompt';
+import type { ConversationKind } from '../../src/ai/schema';
+import { DEFAULT_PROFILE, profileForPrompt } from '../../src/profile';
+import { FREE_OPENINGS, type FreeOpening } from '../../src/freeTalk';
+
+const rp = { kind: 'roleplay' as const, profile: DEFAULT_PROFILE };
 
 const scenario = SCENARIOS.find((s) => s.category === 'travel')!;
 const res = (over: Partial<TurnResult> = {}): TurnResult => ({
@@ -21,7 +26,10 @@ const missionFor = (s: Scenario, goals = ['목표 하나', '목표 둘'], diffic
   titleKo: `미션 ${s.id}`, goals, situationEn: 'twist', openingLine: s.openingLine, openingHints: s.openingHints, difficulty, source: 'ai',
 });
 
-function setup(steps: Step[], opts: { idleCalls?: number; utterances?: number; goals?: string[]; change?: LevelChange; difficulty?: number } = {}) {
+function setup(
+  steps: Step[],
+  opts: { idleCalls?: number; utterances?: number; goals?: string[]; change?: LevelChange; difficulty?: number; kind?: ConversationKind } = {},
+) {
   const ctrl = new AbortController();
   const all: { text: string; lang: string; rate: number }[] = [];
   // `spoken` leaves out the mission-intro announcement so older tests keep their indexes
@@ -92,8 +100,18 @@ function setup(steps: Step[], opts: { idleCalls?: number; utterances?: number; g
     },
     newId: () => `id${id++}`,
   };
-  const run = () => runCarLoop(deps, { scenario, weakPhrases: [{ original: 'a', better: 'b' }] }, ctrl.signal);
-  return { run, spoken, all, sent, turns, ended, sleeps, ctrl, listenIdleMs, deps, sessions, updates, finished, missionsStarted };
+  const picks: { interests: string; recent: string[] }[] = [];
+  let pickIdx = 0;
+  const pickFree = (interests: string, recent: string[]): FreeOpening => {
+    picks.push({ interests, recent });
+    return FREE_OPENINGS[pickIdx++ % FREE_OPENINGS.length];
+  };
+  const kind = opts.kind ?? 'roleplay';
+  const ctx = {
+    ...rp, kind, scenario: kind === 'free' ? null : scenario, pickFree, weakPhrases: [{ original: 'a', better: 'b' }],
+  };
+  const run = () => runCarLoop(deps, ctx, ctrl.signal);
+  return { run, ctx, spoken, all, sent, turns, ended, sleeps, ctrl, listenIdleMs, deps, sessions, updates, finished, missionsStarted, picks };
 }
 
 const texts = (s: { text: string }[]) => s.map((x) => x.text);
@@ -116,6 +134,7 @@ test('normal turn: sends once, speaks aiLine, saves turn without audio', async (
   expect(t.turns[0]).toEqual({
     id: 'id1', sessionId: 'id0', idx: 0, at: 1000, transcript: 'I have a reservation', aiLine: 'Great, your name please?',
     correction: { original: 'x', better: 'y', why: 'z', major: false }, pronunciation: null,
+    sentenceCount: 1, stuck: false, hintLevel: 0,
   });
 });
 
@@ -152,11 +171,51 @@ test('korean speaks last aiLineKo in ko-KR', async () => {
   expect(t.spoken[2]).toMatchObject({ text: '좋아요, 성함이요?', lang: 'ko-KR' });
 });
 
-test('hint speaks KO.hintIntro then suggestedReply', async () => {
-  const t = setup([res(), res({ command: 'hint', aiLine: 'OK', hints: { keyword: '', phrase: '', starter: '', example: 'IGNORED' } })]);
+test('hint command speaks keyword, then phrase, then starter with Korean labels', async () => {
+  const hint = () => res({ command: 'hint', aiLine: 'OK' });
+  const t = setup([hint(), hint(), hint()]);
   await t.run();
-  expect(t.spoken[2]).toMatchObject({ text: KO.hintIntro, lang: 'ko-KR' });
-  expect(t.spoken[3]).toMatchObject({ text: 'My name is Kim.', lang: 'en-US' });
+  const h = scenario.openingHints;
+  const ko = (text: string) => ({ text, lang: 'ko-KR', rate: CONFIG.ttsRate.normal });
+  const en = (text: string) => ({ text, lang: 'en-US', rate: CONFIG.ttsRate.normal });
+  expect(t.spoken.slice(1)).toEqual([
+    ko(KO.hintKeyword), en(h.keyword), ko(KO.hintPhrase), en(h.phrase), ko(KO.hintStarter), en(h.starter),
+  ]);
+  expect(t.turns).toHaveLength(0);
+});
+
+test('hints follow the hints of the last reply', async () => {
+  const hints = { keyword: 'name', phrase: 'My name is…', starter: 'It is…', example: 'My name is Kim.' };
+  const t = setup([res({ hints }), res({ command: 'hint', aiLine: 'OK' })]);
+  await t.run();
+  expect(texts(t.spoken).slice(-2)).toEqual([KO.hintKeyword, 'name']);
+});
+
+test('a hint with no text repeats the last line instead', async () => {
+  const t = setup([res(), res({ command: 'hint', aiLine: 'OK' })]); // res() hints have only an example
+  await t.run();
+  expect(texts(t.spoken).slice(-1)).toEqual(['Great, your name please?']);
+});
+
+test('two idle timeouts count as fails so the 4th hint speaks the example guide', async () => {
+  const hint = () => res({ command: 'hint', aiLine: 'OK' });
+  const t = setup([hint(), hint(), hint(), hint()], { idleCalls: 2 });
+  await t.run();
+  expect(texts(t.spoken).slice(-2)).toEqual([KO.hintExample, scenario.openingHints.example]);
+});
+
+test('the 4th hint without two fails asks to try again with the starter', async () => {
+  const hint = () => res({ command: 'hint', aiLine: 'OK' });
+  const t = setup([hint(), hint(), hint(), hint()], { idleCalls: 1 });
+  await t.run();
+  expect(texts(t.spoken).slice(-2)).toEqual([KO.hintTryAgain, scenario.openingHints.starter]);
+});
+
+test('saved turns record sentence count, stuck and the strongest hint used before them', async () => {
+  const hint = () => res({ command: 'hint', aiLine: 'OK' });
+  const t = setup([hint(), hint(), res({ sentenceCount: 2, newQuestion: false }), res({ stuck: true, sentenceCount: 0 })]);
+  await t.run();
+  expect(t.turns.map((x) => [x.sentenceCount, x.stuck, x.hintLevel])).toEqual([[2, false, 2], [0, true, 0]]);
 });
 
 test('otherScenario moves to the next scenario with a new mission and resets history', async () => {
@@ -261,8 +320,8 @@ test('quota during a turn does not evaluate the mission', async () => {
 
 test('closeMissionForQuit evaluates and ends the current mission session', async () => {
   const t = setup([res(), res({ transcript: 'x', aiLine: 'y' })]);
-  const state = createLoopState(scenario, CONFIG.ttsRate.normal);
-  await runCarLoop(t.deps, { scenario, weakPhrases: [], state }, t.ctrl.signal);
+  const state = createLoopState('roleplay', scenario, CONFIG.ttsRate.normal);
+  await runCarLoop(t.deps, { ...rp, scenario, weakPhrases: [], state }, t.ctrl.signal);
   await closeMissionForQuit(t.deps, state);
   expect(t.finished).toEqual([{ scenarioId: scenario.id, o: { achieved: false, userTurns: 2, corrections: 0 } }]);
   expect(t.ended).toEqual([t.sessions[0].id]);
@@ -343,16 +402,16 @@ test('send receives the loop abort signal', async () => {
 
 test('uses the configured voice rate', async () => {
   const t = setup([]);
-  await runCarLoop(t.deps, { scenario, weakPhrases: [], rate: 0.8 }, t.ctrl.signal);
+  await runCarLoop(t.deps, { ...rp, scenario, weakPhrases: [], rate: 0.8 }, t.ctrl.signal);
   expect(t.spoken[0].rate).toBe(0.8);
 });
 
 test('resuming with the same state continues instead of restarting', async () => {
-  const state = createLoopState(scenario, CONFIG.ttsRate.normal);
+  const state = createLoopState('roleplay', scenario, CONFIG.ttsRate.normal);
   const a = setup([res(), res({ command: 'otherScenario', aiLine: 'OK' })]);
-  await runCarLoop(a.deps, { scenario, weakPhrases: [], state }, a.ctrl.signal);
+  await runCarLoop(a.deps, { ...rp, scenario, weakPhrases: [], state }, a.ctrl.signal);
   const b = setup([res({ transcript: 'Hi', aiLine: 'Hello' })]);
-  await runCarLoop(b.deps, { scenario, weakPhrases: [], state }, b.ctrl.signal);
+  await runCarLoop(b.deps, { ...rp, scenario, weakPhrases: [], state }, b.ctrl.signal);
   const nxt = nextScenario(scenario);
   // no mission intro or opening line again; same (next) scenario; history kept; idx continues
   expect(texts(b.all)).toEqual(['Hello']);
@@ -438,7 +497,7 @@ test('listen rejected with AbortError (audio interrupted) pauses even without si
 
 describe('review fixes', () => {
   test('pause right after the last goal still counts the mission as achieved on resume', async () => {
-    const state = createLoopState(scenario, CONFIG.ttsRate.normal);
+    const state = createLoopState('roleplay', scenario, CONFIG.ttsRate.normal);
     const a = setup([res(), res(), res({ goalsDone: [1, 2], aiLine: 'LAST' })]);
     const origSpeak = a.deps.speak;
     a.deps.speak = async (text, o) => {
@@ -447,36 +506,36 @@ describe('review fixes', () => {
       }
       return origSpeak(text, o);
     };
-    expect(await runCarLoop(a.deps, { scenario, weakPhrases: [], state }, a.ctrl.signal)).toBe('paused');
+    expect(await runCarLoop(a.deps, { ...rp, scenario, weakPhrases: [], state }, a.ctrl.signal)).toBe('paused');
     const b = setup([], { utterances: 0 });
-    await runCarLoop(b.deps, { scenario, weakPhrases: [], state }, b.ctrl.signal);
+    await runCarLoop(b.deps, { ...rp, scenario, weakPhrases: [], state }, b.ctrl.signal);
     expect(b.finished).toEqual([{ scenarioId: scenario.id, o: { achieved: true, userTurns: 3, corrections: 0 } }]);
     expect(texts(b.spoken)).toContain(KO.goalAll);
   });
 
   test('quit after the last goal (paused before congratulating) evaluates as achieved', async () => {
-    const state = createLoopState(scenario, CONFIG.ttsRate.normal);
+    const state = createLoopState('roleplay', scenario, CONFIG.ttsRate.normal);
     const a = setup([res({ goalsDone: [1, 2] })]);
     const origSpeak = a.deps.speak;
     a.deps.speak = async (text, o) => {
       if (text === 'Great, your name please?') a.ctrl.abort();
       return origSpeak(text, o);
     };
-    await runCarLoop(a.deps, { scenario, weakPhrases: [], state }, a.ctrl.signal);
+    await runCarLoop(a.deps, { ...rp, scenario, weakPhrases: [], state }, a.ctrl.signal);
     await closeMissionForQuit(a.deps, state);
     expect(a.finished[0].o.achieved).toBe(true);
     expect(a.updates).toContainEqual({ sid: a.sessions[0].id, achieved: true });
   });
 
   test('pause during the goal intro replays the goals and opening line on resume', async () => {
-    const state = createLoopState(scenario, CONFIG.ttsRate.normal);
+    const state = createLoopState('roleplay', scenario, CONFIG.ttsRate.normal);
     const a = setup([]);
     a.deps.speak = async (text) => {
       if (text.startsWith(KO.goalIntro)) a.ctrl.abort();
     };
-    expect(await runCarLoop(a.deps, { scenario, weakPhrases: [], state }, a.ctrl.signal)).toBe('paused');
+    expect(await runCarLoop(a.deps, { ...rp, scenario, weakPhrases: [], state }, a.ctrl.signal)).toBe('paused');
     const b = setup([], { utterances: 0 });
-    await runCarLoop(b.deps, { scenario, weakPhrases: [], state }, b.ctrl.signal);
+    await runCarLoop(b.deps, { ...rp, scenario, weakPhrases: [], state }, b.ctrl.signal);
     expect(b.all[0].text.startsWith(KO.goalIntro)).toBe(true);
     expect(b.all[1].text).toBe(scenario.openingLine);
     expect(b.missionsStarted).toEqual([]);
@@ -505,5 +564,105 @@ describe('minimum exchanges', () => {
     const t = setup([res(), res()]);
     await t.run();
     expect(t.sent.map((r) => r.exchanges)).toEqual([0, 1]);
+  });
+});
+
+describe('coach requests', () => {
+  test('request carries kind, profile text and topic', async () => {
+    const t = setup([res({ topic: 'hotel check-in', sentenceCount: 2, newQuestion: false }), res()]);
+    await t.run();
+    expect(t.sent[0]).toMatchObject({ kind: 'roleplay', profile: profileForPrompt(DEFAULT_PROFILE), topic: '', topicSentences: 0 });
+    expect(t.sent[1]).toMatchObject({ topic: 'hotel check-in', topicSentences: 2 });
+  });
+
+  test('free talk request has no scenario or mission and carries the opening topic', async () => {
+    const t = setup([res({ sentenceCount: 1 }), res({ topic: ' ' })], { kind: 'free' });
+    await t.run();
+    const o = FREE_OPENINGS[0];
+    expect(t.sent[0]).toMatchObject({ kind: 'free', scenario: null, mode: 'car', topic: o.topic, topicSentences: 0 });
+    expect(t.sent[0].mission).toBeUndefined();
+    expect(t.sent[0].history).toEqual([{ role: 'ai', text: o.openingLine }]);
+    expect(t.sent[1]).toMatchObject({ topic: o.topic, topicSentences: 1 });
+  });
+});
+
+describe('free talk', () => {
+  test('free talk starts with the free intro and a topic question, saves kind free', async () => {
+    const t = setup([], { kind: 'free' });
+    await t.run();
+    const o = FREE_OPENINGS[0];
+    expect(t.picks).toEqual([{ interests: DEFAULT_PROFILE.interests, recent: [] }]);
+    expect(t.all).toEqual([
+      { text: KO.freeIntro, lang: 'ko-KR', rate: CONFIG.ttsRate.normal },
+      { text: o.openingLine, lang: 'en-US', rate: CONFIG.ttsRate.normal },
+    ]);
+    expect(t.missionsStarted).toEqual([]);
+    expect(t.sessions).toEqual([{ id: 'id0', scenarioId: 'free', mode: 'car', startedAt: 1000, kind: 'free', missionTitle: o.topicKo }]);
+  });
+
+  test('free talk hints start from the opening hints', async () => {
+    const t = setup([res({ command: 'hint', aiLine: 'OK' })], { kind: 'free' });
+    await t.run();
+    expect(texts(t.all).slice(-2)).toEqual([KO.hintKeyword, FREE_OPENINGS[0].hints.keyword]);
+  });
+
+  test('free talk never evaluates difficulty on stop, next or quit', async () => {
+    const t = setup(
+      [res({ goalsDone: [1, 2] }), res({ command: 'next', aiLine: 'OK' }), res(), res({ command: 'stop', aiLine: 'OK' })],
+      { kind: 'free' },
+    );
+    expect(await t.run()).toBe('stopped');
+    expect(t.finished).toEqual([]);
+    expect(t.updates).toEqual([]);
+    expect(t.ended).toEqual(t.sessions.map((s) => s.id));
+    expect(t.sessions).toHaveLength(2);
+    expect(texts(t.all)).not.toContain(KO.goalAll);
+    expect(texts(t.all).at(-1)).toBe(KO.stop);
+
+    const q = setup([res()], { kind: 'free' });
+    const state = createLoopState('free', null, CONFIG.ttsRate.normal);
+    await runCarLoop(q.deps, { ...q.ctx, state }, q.ctrl.signal);
+    await closeMissionForQuit(q.deps, state);
+    expect(q.finished).toEqual([]);
+    expect(q.ended).toEqual([q.sessions[0].id]);
+  });
+
+  test('goal command in free talk speaks the no-goals line', async () => {
+    const t = setup([res({ command: 'goal', aiLine: 'OK' })], { kind: 'free' });
+    await t.run();
+    expect(t.all.at(-1)).toMatchObject({ text: KO.noGoalsFree, lang: 'ko-KR' });
+  });
+
+  test('next in free talk speaks newTopic and starts another topic', async () => {
+    const t = setup([res(), res({ command: 'next', aiLine: 'OK' }), res({ command: 'otherScenario', aiLine: 'OK' })], { kind: 'free' });
+    await t.run();
+    const [a, b, c] = FREE_OPENINGS;
+    expect(texts(t.all)).toEqual([
+      KO.freeIntro, a.openingLine, 'Great, your name please?',
+      KO.newTopic, KO.freeIntro, b.openingLine,
+      KO.newTopic, KO.freeIntro, c.openingLine,
+    ]);
+    expect(t.picks.map((p) => p.recent)).toEqual([[], [a.topic], [a.topic, b.topic]]);
+    expect(t.sessions.map((s) => s.missionTitle)).toEqual([a.topicKo, b.topicKo, c.topicKo]);
+    expect(t.sent[2].history).toEqual([{ role: 'ai', text: b.openingLine }]);
+    expect(t.finished).toEqual([]);
+  });
+
+  test('recent free topics keep only the last 6', async () => {
+    const next = () => res({ command: 'next', aiLine: 'OK' });
+    const t = setup(Array.from({ length: 7 }, next), { kind: 'free' });
+    await t.run();
+    expect(t.picks.at(-1)!.recent).toEqual(FREE_OPENINGS.slice(1, 7).map((o) => o.topic));
+  });
+
+  test('pause and resume keep the free topic and coach state', async () => {
+    const state = createLoopState('free', null, CONFIG.ttsRate.normal);
+    const a = setup([res({ command: 'hint', aiLine: 'OK' })], { kind: 'free' });
+    await runCarLoop(a.deps, { ...a.ctx, state }, a.ctrl.signal);
+    const b = setup([res({ command: 'hint', aiLine: 'OK' })], { kind: 'free' });
+    await runCarLoop(b.deps, { ...b.ctx, state }, b.ctrl.signal);
+    expect(b.picks).toEqual([]);
+    expect(b.sessions).toEqual([]);
+    expect(texts(b.all)).toEqual([KO.hintPhrase, FREE_OPENINGS[0].hints.phrase]);
   });
 });

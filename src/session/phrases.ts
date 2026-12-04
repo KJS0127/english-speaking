@@ -1,6 +1,10 @@
 export const KO = {
   idle: '계속할까요? 준비되면 말해 주세요.',
-  hintIntro: '이렇게 말해 보세요.',
+  hintKeyword: '핵심 단어예요.',
+  hintPhrase: '이런 표현을 써 보세요.',
+  hintStarter: '이렇게 시작해 보세요.',
+  hintExample: '예시 문장이에요. 그대로 읽지 말고 내 상황에 맞게 바꿔서 말해 보세요.',
+  hintTryAgain: '한 번 더 말해 보세요. 이렇게 시작해 보세요.',
   next: '다음 상황으로 넘어갈게요.',
   stop: '연습을 마칠게요. 수고하셨어요.',
   offline: '인터넷 연결이 끊겼어요. 다시 연결되면 이어갈게요.',
@@ -17,6 +21,9 @@ export const KO = {
   goalsDoneKeepTalking: '목표를 다 이뤘어요. 조금 더 이야기해 봐요.',
   newMission: '새 목표로 넘어갈게요.',
   otherScenario: '다른 상황으로 넘어갈게요.',
+  freeIntro: '프리토킹을 시작할게요.',
+  newTopic: '다른 주제로 이야기해 볼게요.',
+  noGoalsFree: '프리토킹에는 목표가 없어요. 편하게 이야기해요.',
   levelUp: (n: number) => `${n}단계로 올라갔어요!`,
   levelDown: (n: number) => `${n}단계로 낮췄어요. 천천히 다시 해 봐요.`,
 } as const;

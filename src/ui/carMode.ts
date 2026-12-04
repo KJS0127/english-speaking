@@ -5,6 +5,7 @@ import type { TurnRequest } from '../ai/prompt';
 import type { ConversationKind, TurnResult } from '../ai/schema';
 import type { Scenario } from '../scenarios';
 import type { Mission } from '../missions';
+import { loadProfile } from '../profile';
 import { closeMissionForQuit, createLoopState, runCarLoop, type LoopEnd, type LoopState } from '../session/carLoop';
 import type { LevelChange, Outcome } from '../session/difficulty';
 import type { Db } from '../store/db';
@@ -45,17 +46,18 @@ export async function renderCarMode(
   deps: CarModeDeps,
   opts: { kind: ConversationKind; scenario: Scenario | null },
 ): Promise<void> {
-  const picked = opts.scenario;
-  // Free talk arrives in a later task; until then only role-play runs here.
-  if (opts.kind === 'free' || !picked) {
+  const kind = opts.kind;
+  const scenario = kind === 'free' ? null : opts.scenario;
+  if (kind === 'roleplay' && !scenario) {
     navigate({ name: 'home' });
     return;
   }
-  const scenario: Scenario = picked;
+  const title = scenario?.titleKo ?? '프리토킹';
   const runLoop = deps.runLoop ?? runCarLoop;
   const apiKey = (await deps.db.getSetting<string>('apiKey')) ?? '';
   const rate = (await deps.db.getSetting<number>('ttsRate')) ?? CONFIG.ttsRate.normal;
-  const state: LoopState = createLoopState(scenario, rate);
+  const profile = await loadProfile(deps.db);
+  const state: LoopState = createLoopState(kind, scenario, rate);
   let mic: Mic | null = null;
   let lock: { release(): Promise<void> } | null = null;
   let ctrl: AbortController | null = null;
@@ -78,7 +80,7 @@ export async function renderCarMode(
 
   const screen = (...children: (Node | null)[]) => {
     if (left) return;
-    mount(root, h('div', { className: 'car-screen' }, h('div', { className: 'title' }, scenario.titleKo), ...(children.filter(Boolean) as Node[])));
+    mount(root, h('div', { className: 'car-screen' }, h('div', { className: 'title' }, title), ...(children.filter(Boolean) as Node[])));
   };
 
   const showStart = (label: string, extra?: Node) =>
@@ -167,7 +169,7 @@ export async function renderCarMode(
           sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
           newId,
         },
-        { scenario, weakPhrases, rate, state },
+        { kind, scenario, profile, weakPhrases, rate, state },
         ctrl.signal,
       );
     } catch {

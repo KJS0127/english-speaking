@@ -3,10 +3,13 @@ import { encodeWav } from '../audio/wav';
 import type { SpeakOpts } from '../audio/speaker';
 import { AuthError, BadResponseError, FatalApiError, NetworkError, QuotaError, RateLimitError } from '../ai/errors';
 import type { HistoryItem, TurnRequest } from '../ai/prompt';
-import type { TurnResult } from '../ai/schema';
+import type { ConversationKind, Hints, TurnResult } from '../ai/schema';
+import { pickFreeOpening, type FreeOpening } from '../freeTalk';
 import { minExchanges, type Mission } from '../missions';
+import { profileForPrompt, type StudentProfile } from '../profile';
 import { nextScenario, type Scenario } from '../scenarios';
 import type { Db } from '../store/db';
+import { afterTurn, countFail, nextHint, startQuestion, type CoachState, type HintKind } from './coach';
 import { MAX_LEVEL, MIN_LEVEL, type LevelChange, type Outcome } from './difficulty';
 import { EN_RETRY, KO } from './phrases';
 
@@ -23,33 +26,48 @@ export interface LoopDeps {
   newId(): string;
 }
 
-/** Conversation state kept across pause/resume. One mission = one saved session. */
+/**
+ * Conversation state kept across pause/resume. One role-play mission or one free-talk topic = one saved session.
+ */
 export interface LoopState {
-  scenario: Scenario;
+  kind: ConversationKind;
+  scenario: Scenario | null; // null in free talk
   rate: number;
   mission: Mission | null;
+  topic: FreeOpening | null; // free talk: the opening of the current topic
   sessionId: string | null;
   history: HistoryItem[];
-  last: { aiLine: string; aiLineKo: string; suggestedReply: string };
+  last: { aiLine: string; aiLineKo: string };
   idx: number;
   achieved: number[];
   userTurns: number;
   corrections: number;
-  introduced: boolean; // goals + opening line were fully spoken
+  introduced: boolean; // goals (or free-talk intro) + opening line were fully spoken
+  coach: CoachState;
+  topicLabel: string; // current English topic sent with each request
+  hintLevel: number; // strongest hint used since the last saved turn (0 = none)
+  recentTopics: string[]; // English topics of recent free-talk openings, newest last
 }
 
-export function createLoopState(scenario: Scenario, rate: number): LoopState {
+const EMPTY_HINTS: Hints = { keyword: '', phrase: '', starter: '', example: '' };
+const MAX_RECENT_TOPICS = 6;
+
+export function createLoopState(kind: ConversationKind, scenario: Scenario | null, rate: number): LoopState {
   return {
-    scenario, rate, mission: null, sessionId: null, history: [],
-    last: { aiLine: '', aiLineKo: '', suggestedReply: '' }, idx: 0, achieved: [], userTurns: 0, corrections: 0, introduced: false,
+    kind, scenario: kind === 'free' ? null : scenario, rate, mission: null, topic: null, sessionId: null, history: [],
+    last: { aiLine: '', aiLineKo: '' }, idx: 0, achieved: [], userTurns: 0, corrections: 0, introduced: false,
+    coach: startQuestion(EMPTY_HINTS), topicLabel: '', hintLevel: 0, recentTopics: [],
   };
 }
 
 export interface LoopCtx {
-  scenario: Scenario;
+  kind: ConversationKind;
+  scenario: Scenario | null; // null in free talk
+  profile: StudentProfile;
   weakPhrases: { original: string; better: string }[];
   rate?: number;
   state?: LoopState;
+  pickFree?: (interests: string, recent: string[]) => FreeOpening;
 }
 
 export type LoopEnd = 'stopped' | 'quota' | 'auth' | 'error' | 'paused';
@@ -59,9 +77,19 @@ class TooManyBad extends Error {}
 
 const numbered = (goals: string[], which: number[]) => which.map((n) => `${n}번, ${goals[n - 1]}.`).join(' ');
 
+const HINT_KO: Record<HintKind, string> = {
+  keyword: KO.hintKeyword,
+  phrase: KO.hintPhrase,
+  starter: KO.hintStarter,
+  example: KO.hintExample,
+  tryAgain: KO.hintTryAgain,
+};
+// Stored as TurnRec.hintLevel, as on the home screen: the strongest hint used before the turn (1-4).
+const HINT_LEVEL: Record<HintKind, number> = { keyword: 1, phrase: 2, starter: 3, example: 4, tryAgain: 4 };
+
 /**
- * Ends the current mission's session. When `evaluate` is true the difficulty rules run.
- * Safe to call when no mission is active.
+ * Ends the current session. When `evaluate` is true the difficulty rules run for a role-play mission
+ * (free talk has no difficulty). Safe to call when nothing is active.
  */
 async function closeMission(
   deps: Pick<LoopDeps, 'finishMission' | 'db' | 'now'>,
@@ -71,8 +99,13 @@ async function closeMission(
 ): Promise<LevelChange> {
   const { mission, sessionId } = st;
   st.mission = null;
+  st.topic = null;
   st.sessionId = null;
-  if (!mission || !sessionId) return null;
+  if (!sessionId) return null;
+  if (!mission || !st.scenario) {
+    await deps.db.endSession(sessionId, deps.now());
+    return null;
+  }
   // all goals done counts as achieved even if we were interrupted before congratulating
   achieved = achieved || st.achieved.length >= mission.goals.length;
   let change: LevelChange = null;
@@ -84,13 +117,15 @@ async function closeMission(
   return change;
 }
 
-/** Used by the car screen's quit button: evaluates and closes the mission in progress. */
+/** Used by the car screen's quit button: closes the session in progress (a role-play mission is evaluated). */
 export async function closeMissionForQuit(deps: Pick<LoopDeps, 'finishMission' | 'db' | 'now'>, st: LoopState): Promise<LevelChange> {
   return closeMission(deps, st, true, false);
 }
 
 export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSignal): Promise<LoopEnd> {
-  const st = ctx.state ?? createLoopState(ctx.scenario, ctx.rate ?? CONFIG.ttsRate.normal);
+  const st = ctx.state ?? createLoopState(ctx.kind, ctx.scenario, ctx.rate ?? CONFIG.ttsRate.normal);
+  const isFree = st.kind === 'free';
+  const profileText = profileForPrompt(ctx.profile);
   let badInRow = 0;
 
   const check = () => {
@@ -117,33 +152,68 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
     if (change === 'up') await ko(KO.levelUp(Math.min(MAX_LEVEL, from + 1)));
     if (change === 'down') await ko(KO.levelDown(Math.max(MIN_LEVEL, from - 1)));
   };
+  /** Resets the per-session conversation state for a new opening line. */
+  const resetFor = (sessionId: string, openingLine: string, hints: Hints, topicLabel: string) => {
+    Object.assign(st, {
+      sessionId, idx: 0, achieved: [], userTurns: 0, corrections: 0, introduced: false,
+      history: [{ role: 'ai', text: openingLine }],
+      last: { aiLine: openingLine, aiLineKo: '' },
+      coach: startQuestion(hints), topicLabel, hintLevel: 0,
+    });
+  };
   const beginMission = async () => {
-    const mission = await deps.startMission(st.scenario, signal);
+    const scenario = st.scenario!;
+    const mission = await deps.startMission(scenario, signal);
     check();
     const sessionId = deps.newId();
     await deps.db.startSession({
-      id: sessionId, scenarioId: st.scenario.id, mode: 'car', startedAt: deps.now(),
+      id: sessionId, scenarioId: scenario.id, mode: 'car', startedAt: deps.now(), kind: 'roleplay',
       missionTitle: mission.titleKo, goals: mission.goals, difficulty: mission.difficulty,
     });
-    Object.assign(st, {
-      mission, sessionId, idx: 0, achieved: [], userTurns: 0, corrections: 0, introduced: false,
-      history: [{ role: 'ai', text: mission.openingLine }],
-      last: { aiLine: mission.openingLine, aiLineKo: '', suggestedReply: '' },
-    });
+    st.mission = mission;
+    resetFor(sessionId, mission.openingLine, mission.openingHints, '');
     await introduce();
   };
-  /** Speaks the goals (Korean) and the opening line; replayed on resume if it was interrupted. */
+  const beginFreeTopic = async () => {
+    const topic = (ctx.pickFree ?? pickFreeOpening)(ctx.profile.interests, st.recentTopics.slice());
+    st.recentTopics = [...st.recentTopics, topic.topic].slice(-MAX_RECENT_TOPICS);
+    const sessionId = deps.newId();
+    await deps.db.startSession({
+      id: sessionId, scenarioId: 'free', mode: 'car', startedAt: deps.now(), kind: 'free', missionTitle: topic.topicKo,
+    });
+    st.topic = topic;
+    resetFor(sessionId, topic.openingLine, topic.hints, topic.topic);
+    await introduce();
+  };
+  /** Speaks the goals (or the free-talk intro) and the opening line; replayed on resume if it was interrupted. */
   const introduce = async () => {
-    const m = st.mission!;
-    await ko(`${KO.goalIntro} ${numbered(m.goals, m.goals.map((_, i) => i + 1))}`);
-    await en(m.openingLine);
+    if (st.topic) {
+      await ko(KO.freeIntro);
+      await en(st.topic.openingLine);
+    } else {
+      const m = st.mission!;
+      await ko(`${KO.goalIntro} ${numbered(m.goals, m.goals.map((_, i) => i + 1))}`);
+      await en(m.openingLine);
+    }
     st.introduced = true;
   };
-  /** Closes the current mission (evaluated) and announces any level change. */
+  /** Closes the current session (a role-play mission is evaluated) and announces any level change. */
   const finishAndAnnounce = async (achieved: boolean) => {
     const from = st.mission?.difficulty ?? 1;
     const change = await closeMission(deps, st, true, achieved);
     await announce(change, from);
+  };
+  const speakHint = async () => {
+    const hint = nextHint(st.coach);
+    st.coach = hint.state;
+    if (!hint.text) {
+      // the reply had no hint text for this step: repeat the question instead
+      await en(st.last.aiLine);
+      return;
+    }
+    st.hintLevel = Math.max(st.hintLevel, HINT_LEVEL[hint.kind]);
+    await ko(HINT_KO[hint.kind]);
+    await en(hint.text);
   };
 
   // Sends one utterance; retries network errors (announced once) and rate limits (silently, capped).
@@ -177,7 +247,7 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
     }
   };
 
-  /** All goals done and the minimum number of exchanges reached. */
+  /** Role-play: all goals done and the minimum number of exchanges reached. Free talk never completes. */
   const missionComplete = () =>
     !!st.mission &&
     st.achieved.length >= st.mission.goals.length &&
@@ -187,9 +257,9 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
     let idleSpoken = false;
     for (;;) {
       check();
-      if (!st.mission) await beginMission();
+      if (!st.sessionId) await (isFree ? beginFreeTopic() : beginMission());
       else if (!st.introduced) await introduce();
-      const mission = st.mission!;
+      const mission = st.mission;
       if (missionComplete()) {
         // resumed after the mission was complete but before we congratulated
         await ko(KO.goalAll);
@@ -199,6 +269,7 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
       const heard = await deps.listen({ signal, idleMs: idleSpoken ? 0 : CONFIG.idlePromptMs });
       check();
       if (heard === 'idle') {
+        st.coach = countFail(st.coach); // no answer in time is a failed try (spec 15.2)
         if (!idleSpoken) {
           idleSpoken = true;
           await ko(KO.idle);
@@ -206,16 +277,16 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
         continue;
       }
       const req: TurnRequest = {
-        kind: 'roleplay',
+        kind: st.kind,
         scenario: st.scenario,
         mode: 'car',
-        profile: '',
+        profile: profileText,
         history: st.history.slice(),
         weakPhrases: ctx.weakPhrases,
         audioWav: encodeWav(heard, CONFIG.sampleRate),
-        mission,
-        achieved: st.achieved.slice(),
-        exchanges: st.userTurns,
+        topic: st.topicLabel,
+        topicSentences: st.coach.sentences,
+        ...(mission ? { mission, achieved: st.achieved.slice(), exchanges: st.userTurns } : {}),
       };
 
       let r: TurnResult;
@@ -245,26 +316,25 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
           else await en(st.last.aiLine);
           continue;
         case 'hint':
-          if (st.last.suggestedReply) {
-            await ko(KO.hintIntro);
-            await en(st.last.suggestedReply);
-          } else {
-            await en(st.last.aiLine);
-          }
+          await speakHint();
           continue;
         case 'goal': {
+          if (!mission) {
+            await ko(KO.noGoalsFree);
+            continue;
+          }
           const left = mission.goals.map((_, i) => i + 1).filter((n) => !st.achieved.includes(n));
           await ko(`${KO.goalsLeft} ${numbered(mission.goals, left)}`);
           continue;
         }
         case 'next':
-          await ko(KO.newMission);
+          await ko(isFree ? KO.newTopic : KO.newMission);
           await finishAndAnnounce(false);
-          continue; // a new mission starts at the top of the loop
+          continue; // a new mission (or free-talk topic) starts at the top of the loop
         case 'otherScenario':
-          await ko(KO.otherScenario);
+          await ko(isFree ? KO.newTopic : KO.otherScenario);
           await finishAndAnnounce(false);
-          st.scenario = nextScenario(st.scenario);
+          if (st.scenario) st.scenario = nextScenario(st.scenario);
           continue;
         case 'stop':
           await finishAndAnnounce(false);
@@ -272,12 +342,19 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
           return 'stopped';
       }
 
-      if (!r.transcript.trim()) continue;
+      if (!r.transcript.trim()) {
+        st.coach = countFail(st.coach); // nothing usable was said: a failed try, as on the home screen
+        continue;
+      }
       idleSpoken = false;
       st.userTurns++;
       if (r.correction) st.corrections++;
+      st.coach = afterTurn(st.coach, r);
+      if (r.topic.trim()) st.topicLabel = r.topic.trim();
       st.history.push({ role: 'user', text: r.transcript }, { role: 'ai', text: r.aiLine });
-      st.last = { aiLine: r.aiLine, aiLineKo: r.aiLineKo, suggestedReply: r.hints.example };
+      st.last = { aiLine: r.aiLine, aiLineKo: r.aiLineKo };
+      const hintLevel = st.hintLevel;
+      st.hintLevel = 0;
       await deps.db.addTurn({
         id: deps.newId(),
         sessionId: st.sessionId!,
@@ -287,7 +364,14 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
         aiLine: r.aiLine,
         correction: r.correction,
         pronunciation: r.pronunciation,
+        sentenceCount: r.sentenceCount,
+        stuck: r.stuck,
+        hintLevel,
       });
+      if (!mission) {
+        await en(r.aiLine);
+        continue;
+      }
       const fresh = r.goalsDone.filter((n) => n <= mission.goals.length && !st.achieved.includes(n));
       st.achieved.push(...fresh);
       await en(r.aiLine);

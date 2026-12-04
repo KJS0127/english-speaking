@@ -3,6 +3,7 @@ import { openDb, type Db } from '../../src/store/db';
 import { renderCarMode, type CarModeDeps, SAFETY_NOTE, NO_WAKELOCK_WARN } from '../../src/ui/carMode';
 import { SCENARIOS } from '../../src/scenarios';
 import type { LoopEnd } from '../../src/session/carLoop';
+import { DEFAULT_PROFILE } from '../../src/profile';
 
 let n = 0;
 const flush = async () => {
@@ -55,9 +56,9 @@ beforeEach(async () => {
       loopCalls.push({ ctx, signal });
       // mimic the real loop: first run starts a mission session
       if (ctx.state && !ctx.state.mission) {
-        ctx.state.mission = await d.startMission(ctx.scenario, signal);
+        ctx.state.mission = await d.startMission(ctx.scenario!, signal);
         ctx.state.sessionId = 'sess-' + loopCalls.length;
-        await d.db.startSession({ id: ctx.state.sessionId, scenarioId: ctx.scenario.id, mode: 'car', startedAt: 1 });
+        await d.db.startSession({ id: ctx.state.sessionId, scenarioId: ctx.scenario!.id, mode: 'car', startedAt: 1 });
       }
       return new Promise<LoopEnd>((resolve) => {
         signal.addEventListener('abort', () => resolve('paused'));
@@ -220,4 +221,65 @@ test('leaving the paused car screen closes and evaluates the mission', async () 
   await flush();
   expect(deps.finishMission).toHaveBeenCalledTimes(1);
   expect((await db.listSessions())[0].endedAt).not.toBeNull();
+});
+
+describe('free talk', () => {
+  beforeEach(() => {
+    deps.runLoop = async (d, ctx, signal) => {
+      loopCalls.push({ ctx, signal });
+      if (ctx.state && !ctx.state.sessionId) {
+        ctx.state.sessionId = 'free-' + loopCalls.length;
+        await d.db.startSession({ id: ctx.state.sessionId, scenarioId: 'free', mode: 'car', startedAt: 1, kind: 'free' });
+      }
+      return new Promise<LoopEnd>((resolve) => {
+        signal.addEventListener('abort', () => resolve('paused'));
+        if (loopResult) resolve(loopResult);
+      });
+    };
+  });
+
+  test('free talk car screen title is 프리토킹', async () => {
+    await renderCarMode(root(), deps, { kind: 'free', scenario: null });
+    expect(q('.title')!.textContent).toBe('프리토킹');
+  });
+
+  test('a free-kind car render no longer redirects home', async () => {
+    location.hash = '#/car/free';
+    await renderCarMode(root(), deps, { kind: 'free', scenario: null });
+    await flush();
+    expect(location.hash).toBe('#/car/free');
+    expect(q('button.car-start')).not.toBeNull();
+  });
+
+  test('free talk starts the loop with kind free, no scenario and the saved profile', async () => {
+    await db.setSetting('profile', { interests: '가족' });
+    await renderCarMode(root(), deps, { kind: 'free', scenario });
+    q<HTMLButtonElement>('button.car-start')!.click();
+    await flush();
+    const ctx = loopCalls[0].ctx;
+    expect(ctx.kind).toBe('free');
+    expect(ctx.scenario).toBeNull();
+    expect(ctx.profile.interests).toBe('가족');
+    expect(ctx.state.kind).toBe('free');
+  });
+
+  test('quit in free talk ends the session without evaluating difficulty', async () => {
+    location.hash = '#/car/free';
+    await renderCarMode(root(), deps, { kind: 'free', scenario: null });
+    q<HTMLButtonElement>('button.car-start')!.click();
+    await flush();
+    q<HTMLButtonElement>('button.car-quit')!.click();
+    await flush();
+    expect((await db.listSessions())[0].endedAt).not.toBeNull();
+    expect(deps.finishMission).not.toHaveBeenCalled();
+    expect(location.hash).toBe('#/');
+  });
+});
+
+test('role-play passes kind and the default profile to the loop', async () => {
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
+  q<HTMLButtonElement>('button.car-start')!.click();
+  await flush();
+  expect(loopCalls[0].ctx.kind).toBe('roleplay');
+  expect(loopCalls[0].ctx.profile).toEqual(DEFAULT_PROFILE);
 });
