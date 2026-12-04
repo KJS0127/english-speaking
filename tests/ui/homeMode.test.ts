@@ -620,3 +620,56 @@ describe('free talk', () => {
     expect((await db.listSessions())[0].endedAt).not.toBeNull();
   });
 });
+
+describe('fixes after review', () => {
+  test('a reply that arrives after 대화 끝내기 is dropped: no turn saved, nothing spoken', async () => {
+    let reply!: (r: TurnResult) => void;
+    send.mockImplementation(() => new Promise<TurnResult>((r) => (reply = r)));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    const addTurn = vi.spyOn(db, 'addTurn');
+    q<HTMLButtonElement>('button.mic').click();
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    byText('대화 끝내기').click();
+    await flush();
+    reply(res());
+    await flush();
+    expect(addTurn).not.toHaveBeenCalled();
+    expect(await db.listSessions()).toHaveLength(0);
+    expect(deps.speak).not.toHaveBeenCalled();
+    expect(root().textContent).not.toContain('What size?');
+  });
+
+  test('the 힌트 button is disabled while listening or thinking', async () => {
+    let reply!: (r: TurnResult) => void;
+    send.mockImplementation(() => new Promise<TurnResult>((r) => (reply = r)));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    expect(byText('힌트').disabled).toBe(false);
+    q<HTMLButtonElement>('button.mic').click();
+    await flush();
+    expect(byText('힌트').disabled).toBe(true);
+    reply(res());
+    await flush();
+    expect(byText('힌트').disabled).toBe(false);
+  });
+
+  test('stuck on a new question hides the stale hint', async () => {
+    send.mockResolvedValue(res({ transcript: "I don't know", stuck: true, newQuestion: true }));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    byText('힌트').click();
+    await talk();
+    expect(q<HTMLElement>('.hintbox').hidden).toBe(true);
+  });
+
+  test('only the last 6 free-talk topics are avoided', async () => {
+    let k = 0;
+    const seen: string[][] = [];
+    deps.pickFree = (_i, recent) => {
+      seen.push(recent);
+      k++;
+      return { area: 'daily', topicKo: `주제 ${k}`, topic: `topic ${k}`, openingLine: 'Q?', hints: { keyword: 'a', phrase: 'b', starter: 'c', example: 'd' } };
+    };
+    for (let i = 0; i < 9; i++) await renderHomeMode(root(), deps, { kind: 'free', scenario: null });
+    expect(seen[8]).toEqual(['topic 3', 'topic 4', 'topic 5', 'topic 6', 'topic 7', 'topic 8']);
+  });
+});

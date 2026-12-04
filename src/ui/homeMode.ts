@@ -39,8 +39,9 @@ const HINT_LABEL: Record<HintKind, string> = {
 // Stored as TurnRec.hintLevel: the strongest hint seen before the turn (1-4).
 const HINT_LEVEL: Record<HintKind, number> = { keyword: 1, phrase: 2, starter: 3, example: 4, tryAgain: 4 };
 
-// English topics opened on this screen, so a new free-talk topic (re-render) avoids them.
+// The last English topics opened on this screen, so a new free-talk topic (re-render) avoids them.
 const usedFreeTopics: string[] = [];
+const MAX_USED_FREE_TOPICS = 6;
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
@@ -63,7 +64,10 @@ export async function renderHomeMode(
   const profile = await loadProfile(deps.db);
   const profileText = profileForPrompt(profile);
   const free = isFree ? (deps.pickFree ?? pickFreeOpening)(profile.interests, usedFreeTopics.slice()) : null;
-  if (free) usedFreeTopics.push(free.topic);
+  if (free) {
+    usedFreeTopics.push(free.topic);
+    usedFreeTopics.splice(0, usedFreeTopics.length - MAX_USED_FREE_TOPICS);
+  }
   const sessionId = newId();
   const startedAt = Date.now();
   let started = false; // session is saved only once the first turn exists
@@ -137,7 +141,7 @@ export async function renderHomeMode(
   const refresh = () => {
     micBtn.textContent = listenCtrl ? '■ 다 말했어요' : '🎤 말하기';
     micBtn.disabled = listenCtrl ? false : busy || blocked;
-    hintBtn.disabled = !coach || blocked;
+    hintBtn.disabled = !coach || blocked || busy;
   };
 
   const showInHintBox = (label: string, text: string) => {
@@ -263,6 +267,7 @@ export async function renderHomeMode(
         },
         apiKey,
       );
+      if (closed) return; // the conversation ended (or the page was left) while waiting for the reply
       if (await handleCommand(r)) {
         if (!closed && r.command !== 'goal') setStatus('');
         return;
@@ -315,7 +320,8 @@ export async function renderHomeMode(
         aiBubble(r.aiLine),
       );
       textArea.value = '';
-      if (!r.stuck) hintBox.hidden = true; // the learner answered: the hint steps stay for this question
+      // Answered: close the hints (their steps stay for this question). Stuck on a new question: the old hint is stale.
+      if (!r.stuck || r.newQuestion) hintBox.hidden = true;
       setStatus(goalStatus);
       // The bottom bar is sticky at the end of the page, so the page bottom = newest message just above it.
       scrollToEnd();
