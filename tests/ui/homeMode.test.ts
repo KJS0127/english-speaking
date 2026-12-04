@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto';
 import { openDb, type Db } from '../../src/store/db';
 import { renderHomeMode, type HomeModeDeps } from '../../src/ui/homeMode';
 import { SCENARIOS } from '../../src/scenarios';
-import type { Mission } from '../../src/missions';
+import { fallbackMission, type Mission } from '../../src/missions';
+import type { FreeOpening } from '../../src/freeTalk';
 import { AuthError, FatalApiError, NetworkError, QuotaError, RateLimitError } from '../../src/ai/errors';
 import type { TurnResult } from '../../src/ai/schema';
 
@@ -30,6 +31,7 @@ const byText = (text: string) =>
 
 beforeEach(async () => {
   document.body.innerHTML = '<div id="root"></div>';
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {}); // jsdom has no scrollTo
   db = await openDb(`hm-${++n}`);
   await db.setSetting('apiKey', 'K');
   send = vi.fn().mockResolvedValue(res());
@@ -57,10 +59,14 @@ test('opening and leaving without speaking leaves no empty session', async () =>
   expect(await db.listSessions()).toHaveLength(0);
 });
 
-test('level selector offers 쓰고 말하기 / 힌트 보고 말하기 / 바로 말하기', async () => {
+test('no practice-method buttons; typing area is folded under 먼저 써 보기', async () => {
   await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
-  const labels = [...root().querySelectorAll('.levels button')].map((b) => b.textContent);
-  expect(labels).toEqual(['쓰고 말하기', '힌트 보고 말하기', '바로 말하기']);
+  expect(root().querySelector('.levels')).toBeNull();
+  expect(root().textContent).not.toContain('연습 방식');
+  const details = q<HTMLDetailsElement>('details.write-first');
+  expect(details.open).toBe(false);
+  expect(details.querySelector('summary')!.textContent).toBe('먼저 써 보기');
+  expect(details.querySelector('textarea')).not.toBeNull();
 });
 
 test('shows the opening line', async () => {
@@ -68,36 +74,137 @@ test('shows the opening line', async () => {
   expect(q('.chat').textContent).toContain(scenario.openingLine);
 });
 
-test('level 1 requires typed text before mic button enables and sends typedText', async () => {
+test('typed text is sent as typedText; the mic works without it', async () => {
   await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
-  byText('쓰고 말하기').click();
-  const mic = q<HTMLButtonElement>('button.mic');
-  expect(mic.disabled).toBe(true);
+  expect(q<HTMLButtonElement>('button.mic').disabled).toBe(false);
+  await talk();
+  expect(send.mock.calls[0][0].typedText).toBeUndefined();
   const ta = q<HTMLTextAreaElement>('textarea');
   ta.value = 'I want a latte';
-  ta.dispatchEvent(new Event('input'));
-  expect(mic.disabled).toBe(false);
   await talk();
-  expect(send.mock.calls[0][0].typedText).toBe('I want a latte');
-  expect(send.mock.calls[0][0].kind).toBe('roleplay');
-  expect(send.mock.calls[0][0].profile).toContain('Interests:');
-  expect(send.mock.calls[0][0].mode).toBe('home');
-  expect(send.mock.calls[0][1]).toBe('K');
+  expect(send.mock.calls[1][0].typedText).toBe('I want a latte');
+  expect(send.mock.calls[1][0].mode).toBe('home');
+  expect(send.mock.calls[1][1]).toBe('K');
+  expect(ta.value).toBe('');
 });
 
-test('level 2 hint button reveals aiLineKo and suggestedReply of last AI turn', async () => {
+test('request carries kind, profile text and topic', async () => {
+  await db.setSetting('profile', { interests: '요리' });
+  send.mockResolvedValueOnce(res({ topic: 'coffee order', sentenceCount: 2 })).mockResolvedValueOnce(res());
   await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
-  byText('힌트 보고 말하기').click();
   await talk();
-  byText('힌트 보기').click();
-  expect(q('.hintbox').textContent).toContain('어떤 사이즈요?');
-  expect(q('.hintbox').textContent).toContain('A small one, please.');
+  await talk();
+  const [first, second] = send.mock.calls.map((c) => c[0]);
+  expect(first.kind).toBe('roleplay');
+  expect(first.scenario).toBe(scenario);
+  expect(first.profile).toContain('Interests: 요리');
+  expect(first.topic).toBe('');
+  expect(first.topicSentences).toBe(0);
+  expect(second.topic).toBe('coffee order');
+  expect(second.topicSentences).toBe(2);
 });
 
-test('level 3 shows no hint button', async () => {
+test('the profile is loaded once per screen, not every turn', async () => {
+  const spy = vi.spyOn(db, 'getSetting');
   await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
-  byText('바로 말하기').click();
-  expect(byText('힌트 보기')).toBeUndefined();
+  await talk();
+  await talk();
+  expect(spy.mock.calls.filter((c) => c[0] === 'profile')).toHaveLength(1);
+});
+
+describe('staged hints', () => {
+  const hintText = () => q('.hintbox').textContent;
+
+  test('hint before the first answer shows the opening keyword hint', async () => {
+    // AI mission generation failed: the fallback mission still carries the scenario's opening hints
+    deps.startMission = vi.fn(async (s) => fallbackMission(s, 1, []));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    byText('힌트').click();
+    expect(q<HTMLElement>('.hintbox').hidden).toBe(false);
+    expect(hintText()).toBe(`핵심 단어${scenario.openingHints.keyword}`);
+  });
+
+  test('hint presses go keyword, phrase, starter, then 한 번 더 말해 보세요 without fails', async () => {
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      byText('힌트').click();
+      seen.push(hintText()!);
+    }
+    expect(seen).toEqual(['핵심 단어k', '짧은 표현p', '이렇게 시작해 보세요s', '한 번 더 말해 보세요. 이렇게 시작해 보세요s']);
+  });
+
+  test('after two empty recordings the 4th hint shows the example with the 바꿔 말해 보세요 guide', async () => {
+    send.mockResolvedValue(res({ transcript: '' }));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    for (let i = 0; i < 3; i++) byText('힌트').click();
+    await talk();
+    await talk();
+    expect(q('.status').textContent).toBe('잘 못 들었어요. 다시 말해 주세요.');
+    byText('힌트').click();
+    expect(hintText()).toBe('예시 문장 (그대로 읽지 말고 내 상황에 맞게 바꿔 말해 보세요)e');
+  });
+
+  test('tapping 다 말했어요 with nothing recorded counts as a failed try', async () => {
+    deps.mic = async () => ({
+      listen: (o: any = {}) =>
+        new Promise((_r, rej) => o.finish?.addEventListener('abort', () => rej(new DOMException('a', 'AbortError')))),
+      close() {},
+    });
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    for (let i = 0; i < 3; i++) byText('힌트').click();
+    for (let i = 0; i < 2; i++) {
+      q<HTMLButtonElement>('button.mic').click();
+      await flush();
+      q<HTMLButtonElement>('button.mic').click();
+      await flush();
+    }
+    expect(send).not.toHaveBeenCalled();
+    byText('힌트').click();
+    expect(hintText()).toBe('예시 문장 (그대로 읽지 말고 내 상황에 맞게 바꿔 말해 보세요)e');
+  });
+
+  test('a stuck answer keeps the hint box open', async () => {
+    send.mockResolvedValue(res({ transcript: "I don't know", stuck: true, newQuestion: false }));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    byText('힌트').click();
+    await talk();
+    expect(q<HTMLElement>('.hintbox').hidden).toBe(false);
+  });
+
+  test('a spoken answer closes the hint box and saves the highest hint level of the turn', async () => {
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    byText('힌트').click();
+    byText('힌트').click();
+    await talk();
+    expect(q<HTMLElement>('.hintbox').hidden).toBe(true);
+    await talk();
+    const turns = await db.getTurns((await db.listSessions())[0].id);
+    expect(turns.map((t) => t.hintLevel)).toEqual([2, 0]);
+    expect(turns[0]).toMatchObject({ sentenceCount: 1, stuck: false });
+  });
+
+  test('a new question restarts the ladder with the new hints', async () => {
+    send.mockResolvedValue(res({ hints: { keyword: 'size', phrase: 'A small…', starter: 'I want a', example: 'A small one.' } }));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    byText('힌트').click();
+    await talk();
+    byText('힌트').click();
+    expect(hintText()).toBe('핵심 단어size');
+  });
+
+  test('voice commands: hint shows the next hint, korean shows the meaning', async () => {
+    send
+      .mockResolvedValueOnce(res({ hints: { keyword: 'size', phrase: 'A small…', starter: 'I want a', example: 'A small one.' } }))
+      .mockResolvedValueOnce(res({ command: 'hint', aiLine: 'OK', hints: { keyword: 'x', phrase: 'x', starter: 'x', example: 'x' } }))
+      .mockResolvedValueOnce(res({ command: 'korean', aiLine: 'OK' }));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    await talk();
+    await talk();
+    expect(hintText()).toBe('핵심 단어size');
+    await talk();
+    expect(hintText()).toContain('어떤 사이즈요?');
+  });
 });
 
 test('turn shows transcript and AI line, speaks it and saves it', async () => {
@@ -119,11 +226,17 @@ test('after a reply the page scrolls to the very bottom (above the bottom bar)',
   spy.mockRestore();
 });
 
-test('during conversation corrections show only a small marker', async () => {
-  send.mockResolvedValue(res({ correction: { original: 'I want coffee', better: "I'd like a coffee", why: '공손', major: false } }));
+test('mark dot appears only for major corrections', async () => {
+  send
+    .mockResolvedValueOnce(res({ correction: { original: 'I want coffee', better: "I'd like a coffee", why: '공손', major: false }, pronunciation: 'f 발음' }))
+    .mockResolvedValueOnce(res({ correction: { original: 'I want coffee', better: "I'd like a coffee", why: '공손', major: true } }));
   await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
   await talk();
-  expect(q('.bubble.me .mark').textContent).toBe('•');
+  expect(root().querySelector('.bubble.me .mark')).toBeNull();
+  await talk();
+  const marks = root().querySelectorAll('.bubble.me .mark');
+  expect(marks).toHaveLength(1);
+  expect(marks[0].textContent).toBe('•');
   expect(q('.chat').textContent).not.toContain("I'd like a coffee");
 });
 
@@ -246,11 +359,6 @@ describe('missions', () => {
     expect(q<HTMLButtonElement>('button.mic').disabled).toBe(false);
   });
 
-  test('practice-method buttons are labelled 연습 방식', async () => {
-    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
-    expect(q('.levels-label').textContent).toBe('연습 방식');
-  });
-
   test('goal checkbox updates when goalsDone arrives and mission is sent with the turn', async () => {
     send.mockResolvedValue(res({ goalsDone: [1] }));
     await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
@@ -371,5 +479,144 @@ describe('connection problems', () => {
     await talk();
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe('summary', () => {
+  const fix = (n: number, major: boolean) => ({ original: `bad ${n}`, better: `good ${n}`, why: `why ${n}`, major });
+
+  test('summary shows at most 2 major corrections and folds the rest', async () => {
+    send
+      .mockResolvedValueOnce(res({ transcript: 'one', correction: fix(1, true) }))
+      .mockResolvedValueOnce(res({ transcript: 'two', correction: fix(2, false), pronunciation: 'th 발음' }))
+      .mockResolvedValueOnce(res({ transcript: 'three', correction: fix(3, true) }))
+      .mockResolvedValueOnce(res({ transcript: 'four', correction: fix(4, true) }));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    for (let i = 0; i < 4; i++) await talk();
+    byText('대화 끝내기').click();
+    await flush();
+    expect(q('h1').textContent).toBe('오늘의 피드백');
+    const key = q('.key-fixes');
+    expect(key.textContent).toContain('꼭 고칠 것');
+    const items = [...key.querySelectorAll('.item')];
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain('내가 한 말: one');
+    expect(items[0].textContent).toContain('더 자연스럽게: good 1');
+    expect(items[0].textContent).toContain('why 1');
+    expect(items[1].textContent).toContain('good 3');
+    expect(key.textContent).not.toContain('good 4');
+    const more = q<HTMLDetailsElement>('.summary details');
+    expect(more.open).toBe(false);
+    expect(more.querySelector('summary')!.textContent).toBe('나머지 기록 더 보기');
+    expect(more.textContent).toContain('good 2');
+    expect(more.textContent).toContain('th 발음');
+    expect(more.textContent).toContain('good 4');
+    expect(more.textContent).not.toContain('good 1');
+    items[0].querySelector('button')!.click();
+    expect(deps.speak).toHaveBeenLastCalledWith('good 1', expect.anything());
+  });
+
+  test('summary says 의미 전달에 문제 없었어요 when there is no major correction', async () => {
+    send.mockResolvedValue(res({ correction: fix(1, false) }));
+    await renderHomeMode(root(), deps, { kind: 'roleplay', scenario });
+    await talk();
+    byText('대화 끝내기').click();
+    await flush();
+    expect(q('.summary').textContent).toContain('의미 전달에 문제 없었어요. 잘했어요!');
+    expect(q('.summary details').textContent).toContain('good 1');
+  });
+});
+
+describe('free talk', () => {
+  const opening: FreeOpening = {
+    area: 'daily', topicKo: '주말 보내기', topic: 'weekend plans', openingLine: 'What do you usually do on weekends?',
+    hints: { keyword: 'weekend', phrase: 'I usually…', starter: 'On weekends, I…', example: 'On weekends, I walk.' },
+  };
+  let pickFree: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    pickFree = vi.fn(() => opening);
+    deps.pickFree = pickFree;
+  });
+
+  test('a free-kind render no longer redirects home', async () => {
+    location.hash = '#/home/free';
+    await renderHomeMode(root(), deps, { kind: 'free', scenario: null });
+    expect(location.hash).toBe('#/home/free');
+    expect(q('.chat').textContent).toContain(opening.openingLine);
+  });
+
+  test('free talk shows the topic card, counts sentences, and never calls startMission or finishMission', async () => {
+    await db.setSetting('profile', { interests: '가족' });
+    send.mockResolvedValueOnce(res({ sentenceCount: 2, topic: 'weekend hiking' })).mockResolvedValueOnce(res({ sentenceCount: 1 }));
+    await renderHomeMode(root(), deps, { kind: 'free', scenario: null });
+    expect(pickFree.mock.calls[0][0]).toBe('가족');
+    const card = () => q('.topic-card').textContent;
+    expect(card()).toContain('💬 주말 보내기');
+    expect(card()).toContain('weekend plans');
+    expect(card()).toContain('이번 주제 문장 수: 0');
+    await talk();
+    expect(card()).toContain('weekend hiking');
+    expect(card()).toContain('이번 주제 문장 수: 2');
+    await talk();
+    expect(card()).toContain('이번 주제 문장 수: 3');
+    byText('대화 끝내기').click();
+    await flush();
+    expect(deps.startMission).not.toHaveBeenCalled();
+    expect(deps.finishMission).not.toHaveBeenCalled();
+  });
+
+  test('free talk requests carry kind free, no scenario, the topic and its sentence count', async () => {
+    send.mockResolvedValueOnce(res({ sentenceCount: 2, topic: 'weekend hiking' })).mockResolvedValueOnce(res());
+    await renderHomeMode(root(), deps, { kind: 'free', scenario: null });
+    await talk();
+    await talk();
+    const [first, second] = send.mock.calls.map((c) => c[0]);
+    expect(first).toMatchObject({ kind: 'free', scenario: null, topic: 'weekend plans', topicSentences: 0 });
+    expect(first.mission).toBeUndefined();
+    expect(first.history).toEqual([{ role: 'ai', text: opening.openingLine }]);
+    expect(second).toMatchObject({ topic: 'weekend hiking', topicSentences: 2 });
+  });
+
+  test('free talk hint starts from the opening hints', async () => {
+    await renderHomeMode(root(), deps, { kind: 'free', scenario: null });
+    byText('힌트').click();
+    expect(q('.hintbox').textContent).toBe('핵심 단어weekend');
+  });
+
+  test('free talk saves the session with kind free and the topic as title', async () => {
+    await renderHomeMode(root(), deps, { kind: 'free', scenario: null });
+    await talk();
+    expect((await db.listSessions())[0]).toMatchObject({ kind: 'free', missionTitle: '주말 보내기', scenarioId: 'free' });
+  });
+
+  test('goal command in free talk explains there are no goals', async () => {
+    send.mockResolvedValue(res({ command: 'goal', aiLine: 'OK' }));
+    await renderHomeMode(root(), deps, { kind: 'free', scenario: null });
+    await talk();
+    expect(q('.status').textContent).toBe('프리토킹에는 목표가 없어요. 편하게 이야기해요.');
+  });
+
+  test('다른 주제 after the summary starts a new topic that avoids the ones used', async () => {
+    await renderHomeMode(root(), deps, { kind: 'free', scenario: null });
+    await talk();
+    byText('대화 끝내기').click();
+    await flush();
+    expect(q('h1').textContent).toBe('오늘의 피드백');
+    expect(byText('다음 목표')).toBeUndefined();
+    byText('다른 주제').click();
+    await flush();
+    expect(pickFree).toHaveBeenCalledTimes(2);
+    expect(pickFree.mock.calls[1][1]).toContain('weekend plans');
+    expect(q('.topic-card')).not.toBeNull();
+  });
+
+  test('next command starts a new topic without evaluating anything', async () => {
+    send.mockResolvedValueOnce(res()).mockResolvedValueOnce(res({ command: 'next', aiLine: 'OK' }));
+    await renderHomeMode(root(), deps, { kind: 'free', scenario: null });
+    await talk();
+    await talk();
+    expect(pickFree).toHaveBeenCalledTimes(2);
+    expect(deps.finishMission).not.toHaveBeenCalled();
+    expect((await db.listSessions())[0].endedAt).not.toBeNull();
   });
 });

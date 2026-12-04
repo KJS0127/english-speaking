@@ -82,8 +82,10 @@ input[type='range'] { width: 100%; margin-top: 8px; }
 .bubble .tools { display: flex; gap: 8px; margin-top: 6px; }
 .bubble .tools button { min-height: 32px; padding: 0 10px; font-size: 14px; }
 .hintbox { background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 10px 14px; }
-.levels { display: flex; gap: 6px; flex-wrap: wrap; }
-.levels button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+.hintbox .hint-label { font-size: 13px; color: var(--muted); margin-bottom: 2px; }
+.hintbox .hint-text { font-weight: 600; }
+.write-first summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
+.write-first textarea { width: 100%; margin-top: 6px; }
 /* Sticky (not fixed): stays at the bottom of the screen but takes up space,
    so the conversation above it is never hidden behind it. */
 .dock {
@@ -99,6 +101,8 @@ input[type='range'] { width: 100%; margin-top: 8px; }
 .mic { min-height: 64px; font-size: 20px; border-radius: 32px; }
 .summary .item { border-bottom: 1px solid var(--border); padding: 10px 0; }
 .summary .better { font-weight: 600; }
+.summary .more { margin-top: 12px; }
+.summary .more > summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
 
 /* car mode */
 .car-screen {
@@ -127,8 +131,8 @@ input[type='range'] { width: 100%; margin-top: 8px; }
 .tabs button[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
 .empty { color: var(--muted); text-align: center; padding: 40px 0; }
 
-/* mission goals */
-.goals {
+/* mission goals / free-talk topic */
+.goals, .topic-card {
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
   padding: 12px 14px; margin: 4px 0 12px;
 }
@@ -138,6 +142,7 @@ input[type='range'] { width: 100%; margin-top: 8px; }
 .goals li::before { content: '☐'; position: absolute; left: 4px; color: var(--muted); }
 .goals li[data-done='true'] { color: var(--muted); text-decoration: line-through; }
 .goals li[data-done='true']::before { content: '☑'; color: var(--accent); text-decoration: none; }
-.levels-label { margin: 0 0 4px; font-size: 13px; }
+.topic-card .topic-en { margin-top: 6px; color: var(--muted); font-style: italic; }
+.topic-card .topic-count { margin-top: 4px; font-size: 14px; }
 .card-title .badge { margin-left: 6px; vertical-align: middle; }
 .goals-list { color: var(--muted); }
