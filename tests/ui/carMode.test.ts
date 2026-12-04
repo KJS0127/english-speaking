@@ -68,7 +68,7 @@ beforeEach(async () => {
 });
 
 test('shows one large start button and the safety notice', async () => {
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   expect(root().querySelectorAll('button.car-start')).toHaveLength(1);
   expect(SAFETY_NOTE).toBe('출발 전에 시작을 눌러 주세요. 운전 중에는 화면을 보지 마세요.');
   expect(root().textContent).toContain(SAFETY_NOTE);
@@ -76,7 +76,7 @@ test('shows one large start button and the safety notice', async () => {
 });
 
 test('start requests wake lock, opens mic, unlocks speech, starts session with weak phrases', async () => {
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   expect(deps.unlock).toHaveBeenCalled();
@@ -92,13 +92,13 @@ test('start requests wake lock, opens mic, unlocks speech, starts session with w
 
 test('warns before start when wake lock is unavailable', async () => {
   NO_WAKELOCK_WARN satisfies string;
-  await renderCarMode(root(), { ...deps, wakeLock: undefined }, scenario);
+  await renderCarMode(root(), { ...deps, wakeLock: undefined }, { kind: 'roleplay', scenario });
   expect(NO_WAKELOCK_WARN).toBe('이 기기에서는 화면 켜짐 유지가 안 돼요. 화면 자동 잠금을 꺼 주세요.');
   expect(root().textContent).toContain(NO_WAKELOCK_WARN);
 });
 
 test('visibility hidden aborts loop (paused) and shows 이어하기 button', async () => {
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   setVisibility('hidden');
@@ -111,7 +111,7 @@ test('visibility hidden aborts loop (paused) and shows 이어하기 button', asy
 });
 
 test('이어하기 resumes with same session id', async () => {
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   setVisibility('hidden');
@@ -131,7 +131,7 @@ test.each([
   ['auth', 'API 키에 문제가 있어요.'],
 ] as const)('loop end %s shows matching message and review link', async (end, msg) => {
   loopResult = end;
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   expect(root().textContent).toContain(msg);
@@ -141,7 +141,7 @@ test.each([
 
 test('loop end error shows a problem message', async () => {
   loopResult = 'error';
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   expect(root().textContent).toContain('문제가 생겨서 연습을 마쳤어요.');
@@ -149,7 +149,7 @@ test('loop end error shows a problem message', async () => {
 
 test('passes saved voice rate and keeps the same conversation state across resumes', async () => {
   await db.setSetting('ttsRate', 0.8);
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   expect(loopCalls[0].ctx.rate).toBe(0.8);
@@ -167,7 +167,7 @@ test('failed wake lock request shows and speaks the warning', async () => {
   await renderCarMode(
     root(),
     { ...deps, wakeLock: { request: async () => { throw new Error('NotAllowed'); } } },
-    scenario,
+    { kind: 'roleplay', scenario },
   );
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
@@ -176,7 +176,7 @@ test('failed wake lock request shows and speaks the warning', async () => {
 });
 
 test('leaving the page during the loop does not overwrite the new page', async () => {
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -187,7 +187,7 @@ test('leaving the page during the loop does not overwrite the new page', async (
 
 test('quit button on the running screen ends the session and goes home', async () => {
   location.hash = '#/car/' + scenario.id;
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   const quit = q<HTMLButtonElement>('button.car-quit')!;
@@ -202,14 +202,14 @@ test('quit button on the running screen ends the session and goes home', async (
 });
 
 test('mic permission failure shows message', async () => {
-  await renderCarMode(root(), { ...deps, mic: async () => { throw new Error('denied'); } }, scenario);
+  await renderCarMode(root(), { ...deps, mic: async () => { throw new Error('denied'); } }, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   expect(root().textContent).toContain('마이크를 사용할 수 없어요');
 });
 
 test('leaving the paused car screen closes and evaluates the mission', async () => {
-  await renderCarMode(root(), deps, scenario);
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
   q<HTMLButtonElement>('button.car-start')!.click();
   await flush();
   setVisibility('hidden');

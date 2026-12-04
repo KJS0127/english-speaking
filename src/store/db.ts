@@ -1,5 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { Correction } from '../ai/schema';
+import type { ConversationKind, Correction } from '../ai/schema';
 
 export interface SessionRec {
   id: string;
@@ -11,6 +11,7 @@ export interface SessionRec {
   goals?: string[];
   difficulty?: number;
   achieved?: boolean;
+  kind?: ConversationKind; // absent means roleplay
 }
 
 export interface ScenarioProgress {
@@ -29,6 +30,9 @@ export interface TurnRec {
   aiLine: string;
   correction: Correction | null;
   pronunciation: string | null;
+  sentenceCount?: number;
+  stuck?: boolean;
+  hintLevel?: number;
 }
 
 export interface WeakPhrase {

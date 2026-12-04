@@ -4,7 +4,7 @@ import type { SpeakOpts } from '../audio/speaker';
 import { encodeWav } from '../audio/wav';
 import { AuthError, BadResponseError, FatalApiError, NetworkError, QuotaError, RateLimitError } from '../ai/errors';
 import type { HistoryItem, TurnRequest } from '../ai/prompt';
-import type { TurnResult } from '../ai/schema';
+import type { ConversationKind, TurnResult } from '../ai/schema';
 import { minExchanges, type Mission } from '../missions';
 import { loadProfile, profileForPrompt } from '../profile';
 import { nextScenario, type Scenario } from '../scenarios';
@@ -38,7 +38,18 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${
 const levelChangeText = (change: LevelChange, from: number) =>
   change === 'up' ? KO.levelUp(Math.min(MAX_LEVEL, from + 1)) : change === 'down' ? KO.levelDown(Math.max(MIN_LEVEL, from - 1)) : '';
 
-export async function renderHomeMode(root: HTMLElement, deps: HomeModeDeps, scenario: Scenario): Promise<void> {
+export async function renderHomeMode(
+  root: HTMLElement,
+  deps: HomeModeDeps,
+  opts: { kind: ConversationKind; scenario: Scenario | null },
+): Promise<void> {
+  const picked = opts.scenario;
+  // Free talk arrives in a later task; until then only role-play runs here.
+  if (opts.kind === 'free' || !picked) {
+    navigate({ name: 'home' });
+    return;
+  }
+  const scenario: Scenario = picked;
   const apiKey = (await deps.db.getSetting<string>('apiKey')) ?? '';
   let rate = (await deps.db.getSetting<number>('ttsRate')) ?? CONFIG.ttsRate.normal;
   const sessionId = newId();
@@ -140,7 +151,7 @@ export async function renderHomeMode(root: HTMLElement, deps: HomeModeDeps, scen
   };
   window.addEventListener('hashchange', () => void close(false), { once: true });
 
-  const restart = () => void renderHomeMode(root, deps, scenario);
+  const restart = () => void renderHomeMode(root, deps, opts);
 
   const handleCommand = async (r: TurnResult): Promise<boolean> => {
     switch (r.command) {
@@ -164,7 +175,7 @@ export async function renderHomeMode(root: HTMLElement, deps: HomeModeDeps, scen
         return true;
       case 'otherScenario':
         await close(false);
-        navigate({ name: 'homeMode', scenarioId: nextScenario(scenario).id });
+        navigate({ name: 'homeMode', kind: 'roleplay', scenarioId: nextScenario(scenario).id });
         return true;
       case 'stop':
         await finish(false);

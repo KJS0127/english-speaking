@@ -14,7 +14,10 @@ const fmtDate = (ms: number) => {
   const d = new Date(ms);
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
-const title = (s: SessionRec) => s.missionTitle ?? findScenario(s.scenarioId)?.titleKo ?? s.scenarioId;
+const title = (s: SessionRec) =>
+  s.missionTitle ?? (s.kind === 'free' ? '프리토킹' : findScenario(s.scenarioId)?.titleKo ?? s.scenarioId);
+// Free-talk sessions store the topic (Korean) in missionTitle.
+const listTitle = (s: SessionRec) => (s.kind === 'free' && s.missionTitle ? `프리토킹 · ${s.missionTitle}` : title(s));
 
 export async function renderReview(root: HTMLElement, deps: ReviewDeps, sessionId?: string): Promise<void> {
   const rate = (await deps.db.getSetting<number>('ttsRate')) ?? CONFIG.ttsRate.normal;
@@ -68,7 +71,7 @@ export async function renderReview(root: HTMLElement, deps: ReviewDeps, sessionI
             h(
               'div',
               { className: 'card session-row' },
-              h('a', { href: routeToHash({ name: 'review', sessionId: s.id }) }, s.achieved ? `✓ ${title(s)}` : title(s)),
+              h('a', { href: routeToHash({ name: 'review', sessionId: s.id }) }, s.achieved ? `✓ ${listTitle(s)}` : listTitle(s)),
               h('span', {}, h('span', { className: 'hint' }, `${fmtDate(s.startedAt)} `), h('span', { className: 'badge' }, s.mode === 'car' ? '차' : '집')),
             ),
           )

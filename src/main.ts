@@ -8,6 +8,7 @@ import { findScenario } from './scenarios';
 import { openDb } from './store/db';
 import { renderCarMode } from './ui/carMode';
 import { renderHome } from './ui/home';
+import { renderPick } from './ui/pick';
 import { renderHomeMode } from './ui/homeMode';
 import { renderProfile } from './ui/profile';
 import { renderReview } from './ui/review';
@@ -39,14 +40,18 @@ async function boot() {
       case 'profile':
         void renderProfile(root, db);
         break;
+      case 'pick':
+        void renderPick(root, db);
+        break;
       case 'homeMode':
       case 'carMode': {
-        const scenario = findScenario(r.scenarioId);
-        if (!scenario) return navigate({ name: 'home' });
+        const scenario = r.scenarioId ? findScenario(r.scenarioId) ?? null : null;
+        if (r.kind === 'roleplay' && !scenario) return navigate({ name: 'pick', kind: 'roleplay' });
+        const opts = { kind: r.kind, scenario };
         if (r.name === 'homeMode') {
-          void renderHomeMode(root, { db, mic: openMic, send, speak, unlock: unlockSpeech, stopSpeaking, ...missions }, scenario);
+          void renderHomeMode(root, { db, mic: openMic, send, speak, unlock: unlockSpeech, stopSpeaking, ...missions }, opts);
         } else {
-          void renderCarMode(root, { db, mic: openMic, send, speak, unlock: unlockSpeech, stopSpeaking, wakeLock, ...missions }, scenario);
+          void renderCarMode(root, { db, mic: openMic, send, speak, unlock: unlockSpeech, stopSpeaking, wakeLock, ...missions }, opts);
         }
         break;
       }

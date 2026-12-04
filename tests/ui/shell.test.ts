@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { openDb } from '../../src/store/db';
 import { renderSettings, PRIVACY_NOTICE } from '../../src/ui/settings';
 import { renderHome } from '../../src/ui/home';
+import { renderPick } from '../../src/ui/pick';
 import { parseRoute, routeToHash } from '../../src/ui/router';
 import { SCENARIOS } from '../../src/scenarios';
 
@@ -17,13 +18,28 @@ const root = () => document.getElementById('root')!;
 
 test('routes round-trip through the hash', () => {
   for (const r of [
-    { name: 'home' }, { name: 'settings' }, { name: 'profile' }, { name: 'homeMode', scenarioId: 'cafe-order' },
-    { name: 'carMode', scenarioId: 'hotel-checkin' }, { name: 'review' }, { name: 'review', sessionId: 'abc' },
+    { name: 'home' }, { name: 'settings' }, { name: 'profile' }, { name: 'homeMode', kind: 'roleplay', scenarioId: 'cafe-order' },
+    { name: 'carMode', kind: 'roleplay', scenarioId: 'hotel-checkin' }, { name: 'homeMode', kind: 'free' }, { name: 'carMode', kind: 'free' },
+    { name: 'homeMode', kind: 'roleplay' }, { name: 'pick', kind: 'roleplay' },
+    { name: 'review' }, { name: 'review', sessionId: 'abc' },
   ] as const) {
     expect(parseRoute(routeToHash(r))).toEqual(r);
   }
   expect(parseRoute('#/garbage')).toEqual({ name: 'home' });
   expect(parseRoute('')).toEqual({ name: 'home' });
+});
+
+test('parses new home/car routes for free and roleplay', () => {
+  expect(parseRoute('#/home/free')).toEqual({ name: 'homeMode', kind: 'free' });
+  expect(parseRoute('#/car/free')).toEqual({ name: 'carMode', kind: 'free' });
+  expect(parseRoute('#/home/roleplay/cafe-order')).toEqual({ name: 'homeMode', kind: 'roleplay', scenarioId: 'cafe-order' });
+  expect(parseRoute('#/car/roleplay/cafe-order')).toEqual({ name: 'carMode', kind: 'roleplay', scenarioId: 'cafe-order' });
+  expect(parseRoute('#/pick/roleplay')).toEqual({ name: 'pick', kind: 'roleplay' });
+});
+
+test('old #/home/<id> opens role-play', () => {
+  expect(parseRoute('#/home/cafe-order')).toEqual({ name: 'homeMode', kind: 'roleplay', scenarioId: 'cafe-order' });
+  expect(parseRoute('#/car/cafe-order')).toEqual({ name: 'carMode', kind: 'roleplay', scenarioId: 'cafe-order' });
 });
 
 test('settings saves trimmed api key', async () => {
@@ -83,24 +99,36 @@ test('home redirects to settings when api key missing', async () => {
   expect(location.hash).toBe('#/settings');
 });
 
-test('home lists categories with scenarios and two mode buttons', async () => {
+test('home shows 프리토킹 and 롤플레이 cards and a 프로필 link', async () => {
   const db = await fresh();
   await db.setSetting('apiKey', 'K');
   await renderHome(root(), db);
+  expect(root().querySelector('h1')!.textContent).toBe('영어 말하기 코치');
+  const free = root().querySelector<HTMLElement>('[data-mode="free"]')!;
+  expect(free.textContent).toContain('프리토킹');
+  expect(free.textContent).toContain('관심 주제로 대화해요');
+  expect(free.querySelector('a[href="#/home/free"]')!.textContent).toBe('집에서 연습');
+  expect(free.querySelector('a[href="#/car/free"]')!.textContent).toBe('차에서 연습');
+  const role = root().querySelector<HTMLElement>('[data-mode="roleplay"]')!;
+  expect(role.textContent).toContain('롤플레이');
+  expect(role.textContent).toContain('상황을 골라 연기해요');
+  expect(role.querySelector('a[href="#/pick/roleplay"]')!.textContent).toBe('상황 고르기');
+  expect(root().querySelector('a[href="#/review"]')!.textContent).toBe('복습');
+  expect(root().querySelector('a[href="#/profile"]')!.textContent).toBe('프로필');
+  expect(root().querySelector('a[href="#/settings"]')!.textContent).toBe('설정');
+});
+
+test('pick page lists scenarios by category with level badges and no 자유 대화', async () => {
+  const db = await fresh();
+  await db.saveProgress({ scenarioId: 'cafe-order', level: 3, failStreak: 0, recentMissions: [] });
+  await renderPick(root(), db);
   const text = root().textContent!;
   for (const label of ['일상', '여행', '비즈니스']) expect(text).toContain(label);
   for (const s of SCENARIOS) expect(text).toContain(s.titleKo);
+  expect(text).not.toContain('자유 대화');
   const cafe = root().querySelector<HTMLElement>('[data-scenario="cafe-order"]')!;
-  expect(cafe.querySelector('a[href="#/home/cafe-order"]')!.textContent).toBe('집에서 연습');
-  expect(cafe.querySelector('a[href="#/car/cafe-order"]')!.textContent).toBe('차에서 연습');
-  expect(root().querySelector('a[href="#/review"]')).not.toBeNull();
-});
-
-test('home cards show the difficulty level of each scenario', async () => {
-  const db = await fresh();
-  await db.setSetting('apiKey', 'K');
-  await db.saveProgress({ scenarioId: 'cafe-order', level: 3, failStreak: 0, recentMissions: [] });
-  await renderHome(root(), db);
-  expect(root().querySelector('[data-scenario="cafe-order"] .badge')!.textContent).toBe('3단계');
+  expect(cafe.querySelector('a[href="#/home/roleplay/cafe-order"]')!.textContent).toBe('집에서 연습');
+  expect(cafe.querySelector('a[href="#/car/roleplay/cafe-order"]')!.textContent).toBe('차에서 연습');
+  expect(cafe.querySelector('.badge')!.textContent).toBe('3단계');
   expect(root().querySelector('[data-scenario="hotel-checkin"] .badge')!.textContent).toBe('1단계');
 });

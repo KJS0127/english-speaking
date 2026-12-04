@@ -2,7 +2,7 @@ import { CONFIG } from '../config';
 import type { Mic } from '../audio/mic';
 import type { SpeakOpts } from '../audio/speaker';
 import type { TurnRequest } from '../ai/prompt';
-import type { TurnResult } from '../ai/schema';
+import type { ConversationKind, TurnResult } from '../ai/schema';
 import type { Scenario } from '../scenarios';
 import type { Mission } from '../missions';
 import { closeMissionForQuit, createLoopState, runCarLoop, type LoopEnd, type LoopState } from '../session/carLoop';
@@ -40,7 +40,18 @@ const END_MSG: Record<Exclude<LoopEnd, 'paused'>, string> = {
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
-export async function renderCarMode(root: HTMLElement, deps: CarModeDeps, scenario: Scenario): Promise<void> {
+export async function renderCarMode(
+  root: HTMLElement,
+  deps: CarModeDeps,
+  opts: { kind: ConversationKind; scenario: Scenario | null },
+): Promise<void> {
+  const picked = opts.scenario;
+  // Free talk arrives in a later task; until then only role-play runs here.
+  if (opts.kind === 'free' || !picked) {
+    navigate({ name: 'home' });
+    return;
+  }
+  const scenario: Scenario = picked;
   const runLoop = deps.runLoop ?? runCarLoop;
   const apiKey = (await deps.db.getSetting<string>('apiKey')) ?? '';
   const rate = (await deps.db.getSetting<number>('ttsRate')) ?? CONFIG.ttsRate.normal;

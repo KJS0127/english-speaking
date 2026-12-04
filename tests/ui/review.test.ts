@@ -102,3 +102,14 @@ test('mission sessions show the mission title, level and an achieved mark', asyn
   expect(root().textContent).toContain('라테 주문하기');
   expect(root().textContent).toContain('3단계');
 });
+
+test('free talk session title shows 프리토킹 and the topic', async () => {
+  await db.startSession({ id: 'ft', scenarioId: 'free', mode: 'home', startedAt: new Date(2026, 10, 14, 9, 0).getTime(), kind: 'free', missionTitle: '여행 계획' });
+  await renderReview(root(), { db, speak });
+  expect(root().querySelector('.session-row')!.textContent).toContain('프리토킹 · 여행 계획');
+  await renderReview(root(), { db, speak }, 'ft');
+  expect(root().querySelector('h1')!.textContent).toBe('여행 계획');
+  await db.updateSession('ft', { missionTitle: undefined });
+  await renderReview(root(), { db, speak }, 'ft');
+  expect(root().querySelector('h1')!.textContent).toBe('프리토킹');
+});

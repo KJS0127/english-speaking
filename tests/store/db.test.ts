@@ -137,3 +137,23 @@ test('rejects bad progress record and keeps data', async () => {
   ).rejects.toBeInstanceOf(BackupError);
   expect((await db.getProgress('x')).level).toBe(4);
 });
+
+test('saves session kind and new turn fields', async () => {
+  const db = await fresh();
+  await db.startSession({ id: 's1', scenarioId: 'free', mode: 'home', startedAt: 1, kind: 'free', missionTitle: '여행' });
+  await db.addTurn(turn({ sentenceCount: 3, stuck: true, hintLevel: 2 }));
+  expect((await db.listSessions())[0].kind).toBe('free');
+  const [t] = await db.getTurns('s1');
+  expect([t.sentenceCount, t.stuck, t.hintLevel]).toEqual([3, true, 2]);
+});
+
+test('backup with kind and turn fields imports', async () => {
+  const a = await fresh();
+  await a.startSession({ id: 's1', scenarioId: 'free', mode: 'car', startedAt: 1, kind: 'free' });
+  await a.addTurn(turn({ sentenceCount: 2, stuck: false, hintLevel: 1 }));
+  const json = await a.exportBackup();
+  const b = await fresh();
+  await b.importBackup(json);
+  expect((await b.listSessions())[0].kind).toBe('free');
+  expect((await b.getTurns('s1'))[0].hintLevel).toBe(1);
+});
