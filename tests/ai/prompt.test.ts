@@ -48,7 +48,7 @@ test('free talk mentions the current topic and has no role-play or goals', () =>
   const p = buildSystemPrompt(free);
   expect(p).toContain("Free talk. Ask about the learner's interests from the profile.");
   expect(p).toContain('Current topic: weekend trip.');
-  expect(p).toMatch(/5 or more sentences, move to a new related question \(set newTopic\)/);
+  expect(p).toContain('Once the learner has said 5 or more sentences on this topic, move to a new related question (set newTopic).');
   expect(p).not.toMatch(/role-play/i);
   expect(p).not.toContain('goalsDone');
   expect(p).not.toContain('Difficulty');
@@ -165,4 +165,50 @@ test('a goal is not done while the AI is still asking about it', () => {
   const p = buildSystemPrompt({ ...base, mission, achieved: [], exchanges: 0 });
   expect(p).toMatch(/if your aiLine still asks about a goal, that goal is NOT done/i);
   expect(p).toMatch(/every part of the goal/i);
+});
+
+test('role-play hints answer the aiLine question, not a remaining goal', () => {
+  const p = buildSystemPrompt({ ...base, mission, achieved: [] });
+  expect(p).not.toContain('hints should help with a remaining goal');
+  expect(p).toContain('Steer gently toward the remaining goals with your aiLine question; hints must answer that question.');
+});
+
+test('wrap-up is the explicit no-question exception and comes after the follow-up rule', () => {
+  const p = buildSystemPrompt({ ...base, mission, achieved: [1], exchanges: 5 });
+  expect(p).toContain('wrap up politely now in aiLine; this is the only role-play case where aiLine has no question.');
+  expect(p.indexOf('Stay in role')).toBeGreaterThan(-1);
+  expect(p.indexOf('Stay in role')).toBeLessThan(p.indexOf('wrap up politely now'));
+  expect(p.trimEnd().endsWith('Stay in role, but still use follow-up questions so the learner speaks in longer answers.')).toBe(false);
+});
+
+test('command turns need no question and reset coach flags', () => {
+  const p = buildSystemPrompt(base);
+  expect(p).toContain('short acknowledgement (it needs no question), and set stuck=false, newQuestion=false, newTopic=false, sentenceCount=0.');
+  expect(p).toMatch(/exactly ONE question \(the only exceptions are a command acknowledgement and a final wrap-up\)/);
+});
+
+test('newTopic implies newQuestion, and re-asking after a stuck answer is not a new question', () => {
+  const p = buildSystemPrompt(free);
+  expect(p).toContain('newTopic=true always means newQuestion=true.');
+  expect(p).toContain('If the learner was stuck and you repeat or rephrase the same question, newQuestion is false.');
+});
+
+test('rule 3 asks for a follow-up while the topic has fewer than 3 sentences', () => {
+  expect(buildSystemPrompt(free)).toContain('If the learner has said fewer than 3 sentences on this topic, do not change the subject: ask ONE follow-up');
+});
+
+test('topic sentence count line appears only when topicSentences is given', () => {
+  expect(buildSystemPrompt({ ...free, topicSentences: 2 })).toContain('The learner has said 2 sentences on this topic so far.');
+  expect(buildSystemPrompt({ ...base, topicSentences: 0 })).toContain('The learner has said 0 sentences on this topic so far.');
+  expect(buildSystemPrompt(free)).not.toContain('sentences on this topic so far');
+});
+
+test('free talk in car mode with an empty profile still builds a coach prompt', () => {
+  const p = buildSystemPrompt({ ...free, mode: 'car', profile: '', weakPhrases: [] });
+  expect(p).toContain('Student profile:');
+  expect(p).toContain('Free talk.');
+  expect(p).toMatch(/learner is driving/i);
+  expect(p).not.toMatch(/role-play:/i);
+  expect(p).not.toContain('Stay in role');
+  expect(p).not.toContain('undefined');
 });
