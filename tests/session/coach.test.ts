@@ -37,7 +37,7 @@ describe('hint ladder', () => {
     const r = nextHint(startQuestion({ ...H, keyword: '' }));
     expect(r.kind).toBe('phrase');
     expect(r.state.step).toBe(2);
-    const r2 = nextHint(startQuestion({ ...H, keyword: '', phrase: '', starter: '' }));
+    const r2 = nextHint({ ...startQuestion({ ...H, keyword: '', phrase: '', starter: '' }), fails: 2 });
     expect(r2.kind).toBe('example');
   });
 
