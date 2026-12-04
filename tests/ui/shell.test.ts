@@ -17,7 +17,7 @@ const root = () => document.getElementById('root')!;
 
 test('routes round-trip through the hash', () => {
   for (const r of [
-    { name: 'home' }, { name: 'settings' }, { name: 'homeMode', scenarioId: 'cafe-order' },
+    { name: 'home' }, { name: 'settings' }, { name: 'profile' }, { name: 'homeMode', scenarioId: 'cafe-order' },
     { name: 'carMode', scenarioId: 'hotel-checkin' }, { name: 'review' }, { name: 'review', sessionId: 'abc' },
   ] as const) {
     expect(parseRoute(routeToHash(r))).toEqual(r);

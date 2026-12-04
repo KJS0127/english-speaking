@@ -9,6 +9,7 @@ import { openDb } from './store/db';
 import { renderCarMode } from './ui/carMode';
 import { renderHome } from './ui/home';
 import { renderHomeMode } from './ui/homeMode';
+import { renderProfile } from './ui/profile';
 import { renderReview } from './ui/review';
 import { navigate, onRoute } from './ui/router';
 import { renderSettings } from './ui/settings';
@@ -34,6 +35,9 @@ async function boot() {
     switch (r.name) {
       case 'settings':
         void renderSettings(root, db);
+        break;
+      case 'profile':
+        void renderProfile(root, db);
         break;
       case 'homeMode':
       case 'carMode': {

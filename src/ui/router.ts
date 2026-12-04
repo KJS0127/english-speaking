@@ -1,6 +1,7 @@
 export type Route =
   | { name: 'home' }
   | { name: 'settings' }
+  | { name: 'profile' }
   | { name: 'homeMode'; scenarioId: string }
   | { name: 'carMode'; scenarioId: string }
   | { name: 'review'; sessionId?: string };
@@ -11,6 +12,8 @@ export function routeToHash(r: Route): string {
       return '#/';
     case 'settings':
       return '#/settings';
+    case 'profile':
+      return '#/profile';
     case 'homeMode':
       return `#/home/${encodeURIComponent(r.scenarioId)}`;
     case 'carMode':
@@ -24,6 +27,7 @@ export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   const [a, b] = parts;
   if (a === 'settings' && !b) return { name: 'settings' };
+  if (a === 'profile' && !b) return { name: 'profile' };
   if (a === 'home' && b) return { name: 'homeMode', scenarioId: b };
   if (a === 'car' && b) return { name: 'carMode', scenarioId: b };
   if (a === 'review') return b ? { name: 'review', sessionId: b } : { name: 'review' };
