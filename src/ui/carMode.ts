@@ -32,6 +32,9 @@ export interface CarModeDeps {
   finishMission: (scenarioId: string, o: Outcome) => Promise<LevelChange>;
 }
 
+const ROLEPLAY_COMMANDS_NOTE = '말로만 조작해요: 목표 · 다시 · 천천히 · 한국어로 · 힌트 · 다음 · 다른 상황 · 그만';
+const FREE_COMMANDS_NOTE = '말로만 조작해요: 다시 · 천천히 · 한국어로 · 힌트 · 다음(다른 주제) · 그만';
+
 const END_MSG: Record<Exclude<LoopEnd, 'paused'>, string> = {
   stopped: '연습을 마쳤어요.',
   quota: '오늘 무료 사용량이 끝났어요.',
@@ -137,7 +140,7 @@ export async function renderCarMode(
     screen(
       stateEl,
       warnEl,
-      h('p', { className: 'note' }, '말로만 조작해요: 목표 · 다시 · 천천히 · 한국어로 · 힌트 · 다음 · 다른 상황 · 그만'),
+      h('p', { className: 'note' }, kind === 'free' ? FREE_COMMANDS_NOTE : ROLEPLAY_COMMANDS_NOTE),
       h('button', { className: 'car-quit', type: 'button', onclick: () => quit() }, '그만하고 홈으로'),
     );
     setState('준비 중');

@@ -9,7 +9,7 @@ import { minExchanges, type Mission } from '../missions';
 import { profileForPrompt, type StudentProfile } from '../profile';
 import { nextScenario, type Scenario } from '../scenarios';
 import type { Db } from '../store/db';
-import { afterTurn, countFail, nextHint, startQuestion, type CoachState, type HintKind } from './coach';
+import { HINT_LEVEL, afterTurn, countFail, nextHint, startQuestion, type CoachState, type HintKind } from './coach';
 import { MAX_LEVEL, MIN_LEVEL, type LevelChange, type Outcome } from './difficulty';
 import { EN_RETRY, KO } from './phrases';
 
@@ -84,8 +84,6 @@ const HINT_KO: Record<HintKind, string> = {
   example: KO.hintExample,
   tryAgain: KO.hintTryAgain,
 };
-// Stored as TurnRec.hintLevel, as on the home screen: the strongest hint used before the turn (1-4).
-const HINT_LEVEL: Record<HintKind, number> = { keyword: 1, phrase: 2, starter: 3, example: 4, tryAgain: 4 };
 
 /**
  * Ends the current session. When `evaluate` is true the difficulty rules run for a role-play mission
@@ -185,11 +183,15 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
     resetFor(sessionId, topic.openingLine, topic.hints, topic.topic);
     await introduce();
   };
-  /** Speaks the goals (or the free-talk intro) and the opening line; replayed on resume if it was interrupted. */
+  /**
+   * Speaks the goals (role-play) or, for the first free-talk topic only, the free-talk intro, then the opening line.
+   * Replayed on resume if it was interrupted. Later topics follow KO.newTopic, so they get only the opening line.
+   */
   const introduce = async () => {
-    if (st.topic) {
-      await ko(KO.freeIntro);
-      await en(st.topic.openingLine);
+    if (st.kind === 'free') {
+      const t = st.topic!;
+      if (st.recentTopics.length <= 1) await ko(KO.freeIntro); // recentTopics holds 1 entry only during the first topic
+      await en(t.openingLine);
     } else {
       const m = st.mission!;
       await ko(`${KO.goalIntro} ${numbered(m.goals, m.goals.map((_, i) => i + 1))}`);

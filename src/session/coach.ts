@@ -6,6 +6,9 @@ export interface CoachState { hints: Hints; step: number; fails: number; sentenc
 
 export const MAX_KEY_CORRECTIONS = 2;
 
+// Stored as TurnRec.hintLevel: the strongest hint used before a turn (1-4, 0 = none).
+export const HINT_LEVEL: Record<HintKind, number> = { keyword: 1, phrase: 2, starter: 3, example: 4, tryAgain: 4 };
+
 const LADDER = ['keyword', 'phrase', 'starter'] as const;
 const LAST_STEP = LADDER.length;
 const FAILS_FOR_EXAMPLE = 2;

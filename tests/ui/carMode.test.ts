@@ -263,6 +263,14 @@ describe('free talk', () => {
     expect(ctx.state.kind).toBe('free');
   });
 
+  test('free talk running screen lists free-talk voice commands', async () => {
+    await renderCarMode(root(), deps, { kind: 'free', scenario: null });
+    q<HTMLButtonElement>('button.car-start')!.click();
+    await flush();
+    expect(root().textContent).toContain('말로만 조작해요: 다시 · 천천히 · 한국어로 · 힌트 · 다음(다른 주제) · 그만');
+    expect(root().textContent).not.toContain('다른 상황');
+  });
+
   test('quit in free talk ends the session without evaluating difficulty', async () => {
     location.hash = '#/car/free';
     await renderCarMode(root(), deps, { kind: 'free', scenario: null });
@@ -282,4 +290,11 @@ test('role-play passes kind and the default profile to the loop', async () => {
   await flush();
   expect(loopCalls[0].ctx.kind).toBe('roleplay');
   expect(loopCalls[0].ctx.profile).toEqual(DEFAULT_PROFILE);
+});
+
+test('role-play running screen keeps the role-play voice commands', async () => {
+  await renderCarMode(root(), deps, { kind: 'roleplay', scenario });
+  q<HTMLButtonElement>('button.car-start')!.click();
+  await flush();
+  expect(root().textContent).toContain('말로만 조작해요: 목표 · 다시 · 천천히 · 한국어로 · 힌트 · 다음 · 다른 상황 · 그만');
 });

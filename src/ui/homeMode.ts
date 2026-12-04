@@ -9,7 +9,7 @@ import { pickFreeOpening, type FreeOpening } from '../freeTalk';
 import { minExchanges, type Mission } from '../missions';
 import { loadProfile, profileForPrompt } from '../profile';
 import { nextScenario, type Scenario } from '../scenarios';
-import { afterTurn, countFail, keyCorrections, nextHint, startQuestion, type CoachState, type HintKind } from '../session/coach';
+import { HINT_LEVEL, afterTurn, countFail, keyCorrections, nextHint, startQuestion, type CoachState, type HintKind } from '../session/coach';
 import { MAX_LEVEL, MIN_LEVEL, type LevelChange, type Outcome } from '../session/difficulty';
 import { KO } from '../session/phrases';
 import type { Db, TurnRec } from '../store/db';
@@ -36,8 +36,6 @@ const HINT_LABEL: Record<HintKind, string> = {
   example: '예시 문장 (그대로 읽지 말고 내 상황에 맞게 바꿔 말해 보세요)',
   tryAgain: '한 번 더 말해 보세요. 이렇게 시작해 보세요',
 };
-// Stored as TurnRec.hintLevel: the strongest hint seen before the turn (1-4).
-const HINT_LEVEL: Record<HintKind, number> = { keyword: 1, phrase: 2, starter: 3, example: 4, tryAgain: 4 };
 
 // The last English topics opened on this screen, so a new free-talk topic (re-render) avoids them.
 const usedFreeTopics: string[] = [];

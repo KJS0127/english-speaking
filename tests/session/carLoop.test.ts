@@ -639,8 +639,8 @@ describe('free talk', () => {
     const [a, b, c] = FREE_OPENINGS;
     expect(texts(t.all)).toEqual([
       KO.freeIntro, a.openingLine, 'Great, your name please?',
-      KO.newTopic, KO.freeIntro, b.openingLine,
-      KO.newTopic, KO.freeIntro, c.openingLine,
+      KO.newTopic, b.openingLine,
+      KO.newTopic, c.openingLine,
     ]);
     expect(t.picks.map((p) => p.recent)).toEqual([[], [a.topic], [a.topic, b.topic]]);
     expect(t.sessions.map((s) => s.missionTitle)).toEqual([a.topicKo, b.topicKo, c.topicKo]);
@@ -664,5 +664,50 @@ describe('free talk', () => {
     expect(b.picks).toEqual([]);
     expect(b.sessions).toEqual([]);
     expect(texts(b.all)).toEqual([KO.hintPhrase, FREE_OPENINGS[0].hints.phrase]);
+  });
+});
+
+describe('free talk endings and resume', () => {
+  test('a free-talk quota ending closes the session without evaluating difficulty', async () => {
+    const t = setup([res(), new QuotaError('x')], { kind: 'free' });
+    expect(await t.run()).toBe('quota');
+    expect(t.finished).toEqual([]);
+    expect(t.ended).toEqual([t.sessions[0].id]);
+    expect(t.all.at(-1)).toMatchObject({ text: KO.quota, lang: 'ko-KR' });
+  });
+
+  test('a pause during the free intro replays the intro and opening line on resume', async () => {
+    const state = createLoopState('free', null, CONFIG.ttsRate.normal);
+    const a = setup([], { kind: 'free' });
+    a.deps.speak = async (text) => {
+      if (text === KO.freeIntro) a.ctrl.abort();
+    };
+    expect(await runCarLoop(a.deps, { ...a.ctx, state }, a.ctrl.signal)).toBe('paused');
+    const b = setup([], { kind: 'free', utterances: 0 });
+    await runCarLoop(b.deps, { ...b.ctx, state }, b.ctrl.signal);
+    expect(texts(b.all)).toEqual([KO.freeIntro, FREE_OPENINGS[0].openingLine]);
+    expect(a.picks).toHaveLength(1);
+    expect(b.picks).toEqual([]);
+    expect(a.sessions).toHaveLength(1);
+    expect(b.sessions).toEqual([]);
+  });
+
+  test('a pause during a later topic replays only its opening line', async () => {
+    const state = createLoopState('free', null, CONFIG.ttsRate.normal);
+    const a = setup([res({ command: 'next', aiLine: 'OK' })], { kind: 'free' });
+    const orig = a.deps.speak;
+    a.deps.speak = async (text, o) => {
+      if (text === FREE_OPENINGS[1].openingLine) {
+        a.ctrl.abort(); // speech cut off mid-line
+        throw new DOMException('interrupted', 'AbortError');
+      }
+      await orig(text, o);
+    };
+    expect(await runCarLoop(a.deps, { ...a.ctx, state }, a.ctrl.signal)).toBe('paused');
+    const b = setup([], { kind: 'free', utterances: 0 });
+    await runCarLoop(b.deps, { ...b.ctx, state }, b.ctrl.signal);
+    expect(texts(b.all)).toEqual([FREE_OPENINGS[1].openingLine]);
+    expect(b.picks).toEqual([]);
+    expect(b.sessions).toEqual([]);
   });
 });
