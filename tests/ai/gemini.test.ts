@@ -4,7 +4,7 @@ import { SCENARIOS } from '../../src/scenarios';
 import { CONFIG } from '../../src/config';
 import type { TurnRequest } from '../../src/ai/prompt';
 
-const req: TurnRequest = { scenario: SCENARIOS[0], mode: 'car', level: 3, history: [], weakPhrases: [], audioWav: new Uint8Array([1]) };
+const req: TurnRequest = { kind: 'roleplay', scenario: SCENARIOS[0], mode: 'car', profile: '', history: [], weakPhrases: [], audioWav: new Uint8Array([1]) };
 const ok = (obj: unknown) =>
   new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(obj) }] } }] }), { status: 200 });
 const status = (s: number, body = '{}') => vi.fn(async () => new Response(body, { status: s }));

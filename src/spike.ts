@@ -94,7 +94,7 @@ $('start').addEventListener('click', async () => {
     log(`녹음 ${(audio.length / CONFIG.sampleRate).toFixed(1)}초 → 전송`);
     const t0 = performance.now();
     try {
-      const r = await sendTurn({ scenario, mode: 'car', level: 3, history, weakPhrases: [], audioWav: wav }, key);
+      const r = await sendTurn({ kind: 'roleplay', scenario, mode: 'car', profile: '', history, weakPhrases: [], audioWav: wav }, key);
       state.latencies.push(performance.now() - t0);
       log(`나: ${r.transcript}\nAI: ${r.aiLine}`);
       if (r.transcript.trim()) {

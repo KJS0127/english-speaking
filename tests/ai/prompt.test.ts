@@ -2,26 +2,95 @@ import { buildSystemPrompt, buildBody, type TurnRequest } from '../../src/ai/pro
 import { RESPONSE_SCHEMA } from '../../src/ai/schema';
 import { SCENARIOS } from '../../src/scenarios';
 
+const PROFILE = 'Speaking level: beginner\nInterests: travel, family';
+
 const base: TurnRequest = {
-  scenario: SCENARIOS[0], mode: 'home', level: 2,
+  kind: 'roleplay', scenario: SCENARIOS[0], mode: 'home', profile: PROFILE,
   history: [{ role: 'ai', text: 'Hi there' }, { role: 'user', text: 'Hello' }],
   weakPhrases: [{ original: 'I want coffee', better: "I'd like a coffee" }],
   audioWav: new Uint8Array([1, 2, 3]),
 };
 
-test('system prompt includes scenario setup and level', () => {
+const free: TurnRequest = { ...base, kind: 'free', scenario: null, topic: 'weekend trip' };
+
+const mission = {
+  titleKo: '라테 주문', goals: ['큰 사이즈 라테 주문하기', '영수증 요청하기'], situationEn: 'The card reader is broken.',
+  openingLine: 'Hi!', openingHints: { keyword: 'k', phrase: 'p', starter: 's', example: 'e' },  difficulty: 4, source: 'ai' as const,
+};
+
+test('system prompt includes scenario setup for role-play and no practice level', () => {
   const p = buildSystemPrompt(base);
-  expect(p).toContain(SCENARIOS[0].setupEn);
-  expect(p).toContain('level 2');
+  expect(p).toContain(`Role-play: ${SCENARIOS[0].setupEn}`);
+  expect(p).not.toMatch(/Practice level/i);
 });
 
-test('car mode prompt asks for short AI lines', () => {
-  expect(buildSystemPrompt({ ...base, mode: 'car' })).toContain('at most 2 short sentences');
-  expect(buildSystemPrompt(base)).not.toContain('at most 2 short sentences');
+test('includes coach rules: one question, follow-ups to 3-5 sentences, no grammar correction in aiLine', () => {
+  for (const req of [base, free]) {
+    const p = buildSystemPrompt(req);
+    expect(p).toMatch(/1:1 speaking coach/i);
+    expect(p).toMatch(/not perfect grammar/i);
+    expect(p).toContain('at most 2 short sentences and exactly ONE question');
+    expect(p).toMatch(/do not change the subject/i);
+    expect(p).toContain('3-5 sentences');
+    for (const q of ['Why?', 'What happened next?', 'How did you feel?', 'Can you give me an example?']) expect(p).toContain(q);
+    expect(p).toMatch(/never correct grammar inside aiLine/i);
+    expect(p).toMatch(/adding reasons\/examples/i);
+    expect(p).toMatch(/new expression.*use it right away/i);
+  }
+});
+
+test('includes the student profile text', () => {
+  expect(buildSystemPrompt(base)).toContain(`Student profile:\n${PROFILE}`);
+  expect(buildSystemPrompt(free)).toContain(`Student profile:\n${PROFILE}`);
+});
+
+test('free talk mentions the current topic and has no role-play or goals', () => {
+  const p = buildSystemPrompt(free);
+  expect(p).toContain("Free talk. Ask about the learner's interests from the profile.");
+  expect(p).toContain('Current topic: weekend trip.');
+  expect(p).toMatch(/5 or more sentences, move to a new related question \(set newTopic\)/);
+  expect(p).not.toMatch(/role-play/i);
+  expect(p).not.toContain('goalsDone');
+  expect(p).not.toContain('Difficulty');
+  expect(p).not.toContain('Stay in role');
+});
+
+test('free talk ignores a mission even if one is passed', () => {
+  const p = buildSystemPrompt({ ...free, mission, achieved: [] });
+  expect(p).not.toContain('goalsDone');
+  expect(p).not.toContain(mission.situationEn);
+});
+
+test('role-play keeps goals and minimum exchanges and adds the follow-up rule', () => {
+  const p = buildSystemPrompt({ ...base, mission, achieved: [], exchanges: 0 });
+  expect(p).toContain('2. [todo] 영수증 요청하기');
+  expect(p).toContain('the conversation must last at least 6 exchanges');
+  expect(p).toContain('Stay in role, but still use follow-up questions so the learner speaks in longer answers.');
+  expect(p).not.toContain('Free talk');
+});
+
+test('describes hints, stuck, newQuestion, newTopic and major corrections', () => {
+  const p = buildSystemPrompt(base);
+  expect(p).toMatch(/- hints:.*keyword.*phrase.*starter.*example/);
+  expect(p).toMatch(/example = one short, easy sentence/i);
+  expect(p).toMatch(/- sentenceCount:/);
+  expect(p).toMatch(/- stuck:.*silen.*I don't know.*only Korean.*unrelated/i);
+  expect(p).toMatch(/- newQuestion:/);
+  expect(p).toMatch(/- newTopic:/);
+  expect(p).toMatch(/- topic:/);
+  expect(p).toContain('major: true only if the error blocks the meaning');
+  expect(p).not.toContain('suggestedReply');
+  expect(buildSystemPrompt({ ...base, mission, achieved: [] })).not.toContain('suggestedReply');
+});
+
+test('car mode prompt asks for extra short AI lines', () => {
+  expect(buildSystemPrompt({ ...base, mode: 'car' })).toMatch(/learner is driving/i);
+  expect(buildSystemPrompt(base)).not.toMatch(/learner is driving/i);
 });
 
 test('weak phrases are listed for reuse', () => {
   expect(buildSystemPrompt(base)).toContain("I'd like a coffee");
+  expect(buildSystemPrompt(free)).toContain("I'd like a coffee");
 });
 
 test('command detection covers Korean and English words', () => {
@@ -46,7 +115,7 @@ test('history items appear as text parts with roles user/model', () => {
 });
 
 test('typedText is sent as the intended sentence', () => {
-  const body = buildBody({ ...base, level: 1, typedText: 'I want a latte' }) as any;
+  const body = buildBody({ ...base, typedText: 'I want a latte' }) as any;
   const last = body.contents[body.contents.length - 1];
   expect(last.parts[0].text).toContain('Intended sentence: I want a latte');
 });
@@ -57,11 +126,6 @@ test('base64 handles large audio without stack overflow', () => {
   const data: string = body.contents[body.contents.length - 1].parts.at(-1).inlineData.data;
   expect(data.length).toBe(Math.ceil(500_000 / 3) * 4);
 });
-
-const mission = {
-  titleKo: '라테 주문', goals: ['큰 사이즈 라테 주문하기', '영수증 요청하기'], situationEn: 'The card reader is broken.',
-  openingLine: 'Hi!', openingHints: { keyword: 'k', phrase: 'p', starter: 's', example: 'e' },  difficulty: 4, source: 'ai' as const,
-};
 
 test('system prompt lists numbered goals and marks achieved ones', () => {
   const p = buildSystemPrompt({ ...base, mission, achieved: [1] });

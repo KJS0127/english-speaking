@@ -206,9 +206,10 @@ export async function runCarLoop(deps: LoopDeps, ctx: LoopCtx, signal: AbortSign
         continue;
       }
       const req: TurnRequest = {
+        kind: 'roleplay',
         scenario: st.scenario,
         mode: 'car',
-        level: 3,
+        profile: '',
         history: st.history.slice(),
         weakPhrases: ctx.weakPhrases,
         audioWav: encodeWav(heard, CONFIG.sampleRate),

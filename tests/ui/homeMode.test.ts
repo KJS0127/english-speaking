@@ -79,7 +79,8 @@ test('level 1 requires typed text before mic button enables and sends typedText'
   expect(mic.disabled).toBe(false);
   await talk();
   expect(send.mock.calls[0][0].typedText).toBe('I want a latte');
-  expect(send.mock.calls[0][0].level).toBe(1);
+  expect(send.mock.calls[0][0].kind).toBe('roleplay');
+  expect(send.mock.calls[0][0].profile).toContain('Interests:');
   expect(send.mock.calls[0][0].mode).toBe('home');
   expect(send.mock.calls[0][1]).toBe('K');
 });

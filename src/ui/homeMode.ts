@@ -6,6 +6,7 @@ import { AuthError, BadResponseError, FatalApiError, NetworkError, QuotaError, R
 import type { HistoryItem, TurnRequest } from '../ai/prompt';
 import type { TurnResult } from '../ai/schema';
 import { minExchanges, type Mission } from '../missions';
+import { loadProfile, profileForPrompt } from '../profile';
 import { nextScenario, type Scenario } from '../scenarios';
 import { MAX_LEVEL, MIN_LEVEL, type LevelChange, type Outcome } from '../session/difficulty';
 import { KO } from '../session/phrases';
@@ -218,7 +219,7 @@ export async function renderHomeMode(root: HTMLElement, deps: HomeModeDeps, scen
       const typed = method === 1 ? textArea.value.trim() : undefined;
       const r = await sendWithRetry(
         {
-          scenario, mode: 'home', level: method, history: history.slice(),
+          kind: 'roleplay', scenario, mode: 'home', profile: profileForPrompt(await loadProfile(deps.db)), history: history.slice(),
           weakPhrases: (await deps.db.topWeakPhrases(5)).map((w) => ({ original: w.original, better: w.better })),
           audioWav: encodeWav(audio, CONFIG.sampleRate), typedText: typed,
           mission: ms, achieved: achieved.slice(), exchanges: userTurns,

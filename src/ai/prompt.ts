@@ -1,6 +1,6 @@
 import type { Scenario } from '../scenarios';
 import { DIFFICULTY_DESC, minExchanges, type Mission } from '../missions';
-import { RESPONSE_SCHEMA } from './schema';
+import { RESPONSE_SCHEMA, type ConversationKind } from './schema';
 
 export interface HistoryItem {
   role: 'user' | 'ai';
@@ -8,76 +8,99 @@ export interface HistoryItem {
 }
 
 export interface TurnRequest {
-  scenario: Scenario;
+  kind: ConversationKind;
+  scenario: Scenario | null; // null in free talk
   mode: 'home' | 'car';
-  level: 1 | 2 | 3;
+  profile: string; // profileForPrompt() text
   history: HistoryItem[];
   weakPhrases: { original: string; better: string }[];
   audioWav: Uint8Array;
   typedText?: string;
+  topic?: string; // current free-talk topic
   mission?: Mission;
   achieved?: number[]; // 1-based goal numbers already achieved
   exchanges?: number; // learner turns already completed in this mission
 }
 
-const LEVEL_DESC: Record<1 | 2 | 3, string> = {
-  1: 'level 1 (the learner writes the sentence first, then says it)',
-  2: 'level 2 (the learner may look at hints)',
-  3: 'level 3 (the learner speaks without help)',
-};
+const COACH_RULES = [
+  'You are a 1:1 speaking coach for English. The learner is a Korean adult beginner who writes English fairly well but rarely speaks it.',
+  'Coach rules:',
+  '1. Your goal is to help the learner start speaking fast and keep going, not perfect grammar.',
+  '2. aiLine: at most 2 short sentences and exactly ONE question.',
+  '3. If the learner answers in one sentence, do not change the subject: ask ONE follow-up (Why? / What happened next? / How did you feel? / Can you give me an example?) until they have said 3-5 sentences on this topic.',
+  '4. Never correct grammar inside aiLine. If the meaning is clear, just keep the conversation going.',
+  '5. Training priorities: starting to speak, one-sentence answers, adding reasons/examples, repeating the same easy words.',
+  '6. When you teach a new expression, ask them to use it right away.',
+];
+
+const FIELD_RULES = [
+  'Each turn you receive the learner\'s voice recording. Do all of this in ONE JSON response:',
+  '- transcript: write exactly what the learner said. If nothing intelligible was said, use "".',
+  '- aiLine: your next line in simple, clear English, following the coach rules.',
+  '- aiLineKo: the Korean meaning of aiLine.',
+  '- hints: four staged hints for answering the question in YOUR aiLine, from weakest to strongest: keyword = 1-3 key words, phrase = a short useful phrase, starter = the beginning of a sentence the learner can finish, example = one short, easy sentence that answers the question.',
+  '- sentenceCount: the number of English sentences the learner said this turn (0 if none or only a command).',
+  '- stuck: true if the learner could not answer: silence or near-silent audio, "I don\'t know" or giving up, only Korean, or something unrelated to the question. Otherwise false.',
+  '- newQuestion: true if aiLine starts a new question; false for a follow-up question on the same answer, a repeat or a rephrase.',
+  '- newTopic: true if aiLine moves the conversation to a different topic.',
+  '- topic: a short English label of the current topic.',
+  '- correction: only if the learner\'s sentence was wrong or unnatural, give {original, better, why, major}. "why" is a short Korean explanation. major: true only if the error blocks the meaning. Otherwise null. Never put corrections inside aiLine.',
+  '- pronunciation: only if a word was clearly mispronounced, a short Korean tip (e.g. which sound). Otherwise null.',
+  '- command: detect if the learner gave a control command instead of answering:',
+  '  repeat = "다시", "다시 말해줘", "repeat", "say that again"',
+  '  slower = "천천히", "slower", "slowly please"',
+  '  korean = "한국어로", "in Korean", "무슨 뜻이야"',
+  '  hint = "힌트", "hint", "help me"',
+  '  next = "다음", "다음 목표", "next" (give up this mission, start a new one)',
+  '  otherScenario = "다른 상황", "different situation"',
+  '  goal = "목표", "goal", "what\'s my goal"',
+  '  stop = "그만", "끝", "stop"',
+  '  Otherwise "none". When command is not "none", still fill aiLine with a short acknowledgement.',
+];
+
+function missionLines(req: TurnRequest, mission: Mission): string[] {
+  const done = new Set(req.achieved ?? []);
+  const lines = [
+    `Difficulty ${mission.difficulty} of 5: ${DIFFICULTY_DESC[mission.difficulty] ?? ''}`,
+    `This conversation's situation: ${mission.situationEn}`,
+    'The learner has these goals (numbered):',
+    ...mission.goals.map((g, i) => `${i + 1}. [${done.has(i + 1) ? 'done' : 'todo'}] ${g}`),
+    '- goalsDone: list the numbers of [todo] goals the learner clearly achieved in THIS turn (else []).',
+    '- Play the role like a real person: greet, react, and ask a follow-up question or confirm details every turn. Reveal hidden details only when asked.',
+    '- Handle at most one goal per turn. If the learner says everything at once, still ask natural follow-up questions.',
+    '- Mark a goal done only when every part of the goal is resolved in the conversation, not when it is merely mentioned. If your aiLine still asks about a goal, that goal is NOT done yet (for example, you still ask about an option, a detail or a confirmation).',
+    '- Steer gently toward the remaining goals. If the learner drifts, bring them back. Never say the learner\'s line for them; hints should help with a remaining goal.',
+  ];
+  const n = (req.exchanges ?? 0) + 1;
+  const min = minExchanges(mission.difficulty);
+  lines.push(`- This is exchange ${n}; the conversation must last at least ${min} exchanges.`);
+  if (n >= min) {
+    lines.push('- If all goals are done after this turn, wrap up politely now in aiLine.');
+  } else {
+    lines.push(
+      '- Do not wrap up or say goodbye yet. If all goals are already done, keep the role-play going with natural related talk (small talk, an extra question, a recommendation).',
+    );
+  }
+  return lines;
+}
+
+function kindLines(req: TurnRequest): string[] {
+  if (req.kind === 'free') {
+    return [
+      `Free talk. Ask about the learner's interests from the profile. Current topic: ${req.topic?.trim() || 'not chosen yet'}. When this topic has 5 or more sentences, move to a new related question (set newTopic).`,
+    ];
+  }
+  const lines: string[] = [];
+  if (req.scenario) lines.push(`Role-play: ${req.scenario.setupEn}`);
+  if (req.mission) lines.push(...missionLines(req, req.mission));
+  lines.push('Stay in role, but still use follow-up questions so the learner speaks in longer answers.');
+  return lines;
+}
 
 export function buildSystemPrompt(req: TurnRequest): string {
-  const lines = [
-    'You are an English speaking-practice partner for a Korean adult.',
-    'The learner can write English fairly well but has almost no speaking experience.',
-    `Role-play: ${req.scenario.setupEn}`,
-    `Practice ${LEVEL_DESC[req.level]}.`,
-    '',
-    'Each turn you receive the learner\'s voice recording. Do all of this in ONE JSON response:',
-    '- transcript: write exactly what the learner said. If nothing intelligible was said, use "".',
-    '- aiLine: stay in your role and reply naturally in simple, clear English. Keep the conversation going with a question.',
-    '- aiLineKo: the Korean meaning of aiLine.',
-    '- suggestedReply: one easy English sentence the learner could say next.',
-    '- correction: only if the learner\'s sentence was wrong or unnatural, give {original, better, why}. "why" is a short Korean explanation. Otherwise null. Never put corrections inside aiLine.',
-    '- pronunciation: only if a word was clearly mispronounced, a short Korean tip (e.g. which sound). Otherwise null.',
-    '- command: detect if the learner gave a control command instead of answering:',
-    '  repeat = "다시", "다시 말해줘", "repeat", "say that again"',
-    '  slower = "천천히", "slower", "slowly please"',
-    '  korean = "한국어로", "in Korean", "무슨 뜻이야"',
-    '  hint = "힌트", "hint", "help me"',
-    '  next = "다음", "다음 목표", "next" (give up this mission, start a new one)',
-    '  otherScenario = "다른 상황", "different situation"',
-    '  goal = "목표", "goal", "what\'s my goal"',
-    '  stop = "그만", "끝", "stop"',
-    '  Otherwise "none". When command is not "none", still fill aiLine with a short acknowledgement.',
-  ];
-  if (req.mission) {
-    const done = new Set(req.achieved ?? []);
-    lines.push(
-      '',
-      `Difficulty ${req.mission.difficulty} of 5: ${DIFFICULTY_DESC[req.mission.difficulty] ?? ''}`,
-      `This conversation's situation: ${req.mission.situationEn}`,
-      'The learner has these goals (numbered):',
-      ...req.mission.goals.map((g, i) => `${i + 1}. [${done.has(i + 1) ? 'done' : 'todo'}] ${g}`),
-      '- goalsDone: list the numbers of [todo] goals the learner clearly achieved in THIS turn (else []).',
-      '- Play the role like a real person: greet, react, and ask a follow-up question or confirm details every turn. Reveal hidden details only when asked.',
-      '- Handle at most one goal per turn. If the learner says everything at once, still ask natural follow-up questions.',
-      '- Mark a goal done only when every part of the goal is resolved in the conversation, not when it is merely mentioned. If your aiLine still asks about a goal, that goal is NOT done yet (for example, you still ask about an option, a detail or a confirmation).',
-      '- Steer gently toward the remaining goals. If the learner drifts, bring them back. Never say the learner\'s line for them; suggestedReply should help with a remaining goal.',
-    );
-    const n = (req.exchanges ?? 0) + 1;
-    const min = minExchanges(req.mission.difficulty);
-    lines.push(`- This is exchange ${n}; the conversation must last at least ${min} exchanges.`);
-    if (n >= min) {
-      lines.push('- If all goals are done after this turn, wrap up politely now in aiLine.');
-    } else {
-      lines.push(
-        '- Do not wrap up or say goodbye yet. If all goals are already done, keep the role-play going with natural related talk (small talk, an extra question, a recommendation).',
-      );
-    }
-  }
+  const lines = [...COACH_RULES, '', 'Student profile:', req.profile, '', ...FIELD_RULES, '', ...kindLines(req)];
   if (req.mode === 'car') {
-    lines.push('', 'The learner is driving. aiLine must be at most 2 short sentences. Be calm and never rush the learner.');
+    lines.push('', 'The learner is driving. Keep aiLine even shorter: one short sentence is best. Be calm and never rush the learner.');
   }
   if (req.weakPhrases.length) {
     lines.push('', 'The learner often gets these wrong. Naturally create chances to use the better forms:');

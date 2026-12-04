@@ -109,7 +109,7 @@ test('normal turn: sends once, speaks aiLine, saves turn without audio', async (
   await t.run();
   expect(t.sent).toHaveLength(1);
   expect(t.sent[0].mode).toBe('car');
-  expect(t.sent[0].level).toBe(3);
+  expect(t.sent[0].kind).toBe('roleplay');
   expect(t.sent[0].weakPhrases).toEqual([{ original: 'a', better: 'b' }]);
   expect(texts(t.spoken)).toEqual([scenario.openingLine, 'Great, your name please?']);
   expect(t.turns).toHaveLength(1);
